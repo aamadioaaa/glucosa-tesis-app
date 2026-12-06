@@ -1,0 +1,12 @@
+# Servidor de la PC (Python 3.12+). Ademas hace falta el repositorio de la tesis:
+#   git clone https://github.com/aamadioaaa/tesis-glucosa-sdde   (ver README)
+numpy>=1.26
+scipy>=1.11
+pandas>=2.1
+matplotlib>=3.8
+numba>=0.59
+optuna>=3.5
+PyWavelets>=1.5,<1.8      # el detector de la tesis cambia desde 1.8
+torch>=2.2                # red de S, aprendizaje de comidas, NutriConsistNet
+torchvision>=0.17
+Pillow>=10

@@ -1,0 +1,239 @@
+package ar.utn.glucosa
+
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+
+val FLECHAS = mapOf("1" to "↓", "2" to "↘", "3" to "→", "4" to "↗", "5" to "↑")
+
+@Composable
+fun Tarjeta(titulo: String? = null, contenido: @Composable () -> Unit) {
+    Card(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
+            .border(1.dp, BORDE, RoundedCornerShape(18.dp)),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = PANEL),
+    ) {
+        Column(Modifier.padding(14.dp)) {
+            if (titulo != null) {
+                Text(titulo.uppercase(), color = MUDO, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.8.sp)
+                Spacer(Modifier.height(8.dp))
+            }
+            contenido()
+        }
+    }
+}
+
+fun colorGlucosa(g: Double): Color = when {
+    g < 70 || g > 250 -> Color(0xFFFF5D5D)
+    g > 180 -> NARANJA
+    else -> TEXTO
+}
+
+fun franjasDe(d: Datos): List<Franja> = d.eventos.map {
+    val esAlba = it.tipo == "alba"
+    Franja(it.a, it.b, if (esAlba) VIOLETA else ROSA, if (esAlba) "🌅" else "🍔",
+        "${it.tipo} ${it.cat}", tenue = it.estado == "en curso")
+} + d.ejercicios.map { Franja(it.a, it.b, VERDE, "🚶", it.act) }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PantallaAhora() {
+    val ctx = LocalContext.current
+    var datos by remember { mutableStateOf<Datos?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var horas by remember { mutableIntStateOf(12) }
+    LaunchedEffect(horas) {
+        while (true) {
+            try { datos = Api.datos(ctx, horas); error = null } catch (e: Exception) { error = e.message }
+            delay(30_000)
+        }
+    }
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 8.dp)) {
+        val d = datos
+        Tarjeta {
+            val u = d?.actual?.lastOrNull()
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(u?.v?.toInt()?.toString() ?: "–", fontSize = 60.sp, fontWeight = FontWeight.Bold,
+                    color = u?.let { colorGlucosa(it.v) } ?: TEXTO)
+                Text(" mg/dL", color = MUDO, fontSize = 16.sp, modifier = Modifier.padding(bottom = 12.dp))
+                Spacer(Modifier.weight(1f))
+                Text(d?.tendencia?.let { FLECHAS[it] } ?: "", fontSize = 40.sp, color = TEXTO)
+            }
+            Text(
+                when {
+                    error != null && d == null -> "Sin conexión con la PC: $error. Revisá la dirección en la pestaña PC."
+                    u != null -> "${hhmm(u.t)} · hace ${((System.currentTimeMillis() - u.t) / 60000)} min"
+                    else -> "cargando…"
+                }, color = MUDO, fontSize = 13.sp)
+            if (d != null) {
+                Spacer(Modifier.height(8.dp))
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Chip("S(t) " + (d.sCons.lastOrNull()?.v?.let { "%+.3f".format(it) } ?: "–"))
+                    val n = d.eventos.count { it.tipo == "ingesta" }
+                    Chip(if (n > 0) "🍔 $n ingesta(s)" else "sin ingestas")
+                    if (d.eventos.any { it.tipo == "alba" }) Chip("🌅 alba")
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Chip("👣 ${d.pasosHoy} pasos hoy")
+                    if (d.ejerciciosHoy.isNotEmpty()) Chip("🏃 " + d.ejerciciosHoy.joinToString(" · ") {
+                        "${hhmm(tiempo(it.optString("inicio")))} ${it.optInt("minutos")}′"
+                    })
+                    if (d.dormido) Chip("😴 horario de sueño")
+                }
+            }
+        }
+        Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(3, 12, 24).forEach { h ->
+                FilterChip(selected = horas == h, onClick = { horas = h }, label = { Text("$h h") })
+            }
+        }
+        if (d != null) {
+            val x0 = d.actual.minOfOrNull { it.t }
+            Tarjeta("Glucosa G(t) y modelo de Langevin") {
+                Grafico(
+                    series = listOf(
+                        Serie(d.actual, AZUL, 2.5f),
+                        Serie(d.historial.filter { x0 == null || it.t >= x0 }, AZUL, sinLinea = true),
+                        Serie(d.modelo.map { Punto(it.t, it.g) }, VERDE, 2f, punteada = true),
+                        Serie(d.pronostico0, Color(0xAACCCCCC), 1.5f, punteada = true),
+                        Serie(d.pronostico.map { Punto(it.t, it.g) }, Color(0xDDFFFFFF), 2.2f, punteada = true),
+                    ),
+                    bandas = listOf(
+                        BandaSerie(d.modelo.map { it.t }, d.modelo.map { it.lo }, d.modelo.map { it.hi }, VERDE.copy(alpha = 0.16f)),
+                    ),
+                    xMax = d.pronostico.maxOfOrNull { it.t } ?: d.actual.maxOfOrNull { it.t },
+                    franjas = franjasDe(d),
+                    marcas = d.comidas.map { Marca(it.t, "🍽️", it.hc?.let { h -> "${h.toInt()} g HC" } ?: "", NARANJA) },
+                    xMin = x0, rangoVerde = 70.0 to 180.0, alto = 240.dp,
+                )
+                Leyenda(listOf(AZUL to "glucosa", VERDE to "modelo 15′", Color(0xDDFFFFFF) to "modelo +60′ (S pronosticada)", Color(0xAACCCCCC) to "pronóstico (S=0)"))
+                d.pronostico.getOrNull(29)?.let { p30 ->
+                    val p60 = d.pronostico.last()
+                    Text("Modelo +30′ ≈ ${p30.g.toInt()} · +60′ ≈ ${p60.g.toInt()} mg/dL (sin decidir dosis con esto)", color = MUDO, fontSize = 12.sp)
+                }
+            }
+            Tarjeta("Forzamiento metabólico S(t) · 1 min") {
+                val cian = Color(0xFF4DD0E1)
+                var verTesis by remember { mutableStateOf(false) }
+                val ultimoC = d.sCons.lastOrNull()
+                val s1 = d.s1.filter { x0 == null || it.t >= x0 }
+                Grafico(
+                    series = listOfNotNull(
+                        Serie(s1, ROJO, 1.8f),
+                        Serie(d.sRed.map { Punto(it.t, it.g) }, cian, 2.5f),
+                        Serie(d.sFut, cian, 2f, punteada = true),
+                        if (verTesis) Serie(d.sCons, NARANJA, 1.6f, conPuntos = true) else null,
+                        if (verTesis) Serie(listOfNotNull(ultimoC) + d.sProv, NARANJA, 1.6f, punteada = true) else null,
+                    ),
+                    bandas = listOf(BandaSerie(d.sRed.map { it.t }, d.sRed.map { it.lo }, d.sRed.map { it.hi }, cian.copy(alpha = 0.18f))),
+                    franjas = franjasDe(d), xMin = x0,
+                    xMax = d.pronostico.maxOfOrNull { it.t } ?: d.actual.maxOfOrNull { it.t },
+                    lineasH = listOf(0.0 to Color(0x55FFFFFF)), alto = 200.dp,
+                )
+                Leyenda(listOfNotNull(ROJO to "S(t) 1′", cian to "red / S pronosticada (punteada)",
+                    if (verTesis) NARANJA to "tesis 15′" else null))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    FilterChip(selected = verTesis, onClick = { verTesis = !verTesis }, label = { Text("ver S 15′ (tesis)") })
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (d.sRed.isEmpty()) "sin red aún: S se extrapola (decae a 0 en ~30′)" else "la S punteada es la que usa el modelo",
+                        color = MUDO, fontSize = 12.sp)
+                }
+            }
+            if (d.pasosHora.isNotEmpty()) Tarjeta("👣 Pasos por hora") {
+                Grafico(listOf(Serie(d.pasosHora, VERDE, 2f, conPuntos = true)), xMin = x0,
+                    xMax = d.actual.maxOfOrNull { it.t }, yMin = 0.0, alto = 120.dp)
+            }
+            d.parametros1?.let { p ->
+                Tarjeta("Langevin a 1 minuto + pronóstico") {
+                    Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                        Param("α", p.num("alpha")?.let { "%.4f".format(it) })
+                        Param("τ_d", p.num("tau_d")?.let { "%.0f′".format(it) })
+                        Param("k_f", p.num("k_f")?.let { "%.2f".format(it) })
+                        Param("ρ", p.num("rho")?.let { "%.2f".format(it) })
+                        Param("RMSE", p.num("rmse_1min")?.let { "%.0f".format(it) })
+                    }
+                    val errs = listOf(15, 30, 60).mapNotNull { h ->
+                        p.num("mae_${h}min")?.let { v ->
+                            val r = p.num("mae_${h}min_red"); val z = p.num("mae_${h}min_s0")
+                            "+$h′: ${v.toInt()}" + if (r != null && z != null) " (red ${r.toInt()} / S=0 ${z.toInt()})" else ""
+                        }
+                    }
+                    Text(if (errs.isEmpty()) "Error del pronóstico: se mide cuando lleguen los datos reales."
+                         else "Error medio del pronóstico (mg/dL) " + errs.joinToString(" · "), color = MUDO, fontSize = 12.sp)
+                }
+            }
+            d.parametros?.let { p ->
+                Tarjeta("Modelo de Langevin (θ actual)") {
+                    Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                        Param("α", p.num("alpha")?.let { "%.4f".format(it) })
+                        Param("τ_d", p.num("tau_d")?.let { "%.0f′".format(it) })
+                        Param("k_f", p.num("k_f")?.let { "%.2f".format(it) })
+                        Param("β_n", p.num("beta_n")?.let { "%.2f".format(it) })
+                        Param("ρ", p.num("rho")?.let { "%.2f".format(it) })
+                    }
+                    Text("${p.optString("estado")} · n=${p.optString("n_buffer")} muestras", color = MUDO, fontSize = 12.sp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun Chip(t: String) {
+    Text(t, color = MUDO, fontSize = 13.sp,
+        modifier = Modifier.border(1.dp, BORDE, RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 4.dp))
+}
+
+@Composable
+fun Param(n: String, v: String?) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(n, color = MUDO, fontSize = 12.sp)
+        Text(v ?: "–", color = TEXTO, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
+fun Leyenda(items: List<Pair<Color, String>>) {
+    Row(Modifier.padding(top = 6.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        items.forEach { (c, t) ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("━━", color = c, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.width(4.dp))
+                Text(t, color = MUDO, fontSize = 12.sp)
+            }
+        }
+    }
+}

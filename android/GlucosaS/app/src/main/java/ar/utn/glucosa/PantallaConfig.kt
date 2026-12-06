@@ -1,0 +1,300 @@
+package ar.utn.glucosa
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
+import java.time.Instant
+
+val DIAS = listOf("lun", "mar", "mie", "jue", "vie", "sab", "dom")
+
+class EjercicioHabitual(dias: Set<String>, hora: String, minutos: String, actividad: String) {
+    var dias by mutableStateOf(dias)
+    var hora by mutableStateOf(hora)
+    var minutos by mutableStateOf(minutos)
+    var actividad by mutableStateOf(actividad)
+    fun json(): JSONObject = JSONObject().put("dias", JSONArray(dias.toList())).put("hora", hora)
+        .put("minutos", minutos.toDoubleOrNull() ?: 30.0).put("actividad", actividad)
+}
+
+@Composable
+fun SelectorActividad(actual: String, opciones: List<String>, alElegir: (String) -> Unit) {
+    var abierto by remember { mutableStateOf(false) }
+    Box {
+        OutlinedButton(onClick = { abierto = true }, modifier = Modifier.fillMaxWidth()) {
+            Text(actual.ifBlank { "elegir actividad" }, maxLines = 1)
+        }
+        DropdownMenu(expanded = abierto, onDismissRequest = { abierto = false }) {
+            opciones.forEach { o ->
+                DropdownMenuItem(text = { Text(o) }, onClick = { alElegir(o); abierto = false })
+            }
+        }
+    }
+}
+
+@Composable
+fun CampoHora(etiqueta: String, valor: String, modifier: Modifier = Modifier, alCambiar: (String) -> Unit) {
+    OutlinedTextField(valor, alCambiar, modifier, label = { Text(etiqueta) }, singleLine = true,
+        placeholder = { Text("HH:MM") }, isError = !Regex("^([01]?\\d|2[0-3]):[0-5]\\d$").matches(valor))
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PantallaConfig() {
+    val ctx = LocalContext.current
+    val alcance = rememberCoroutineScope()
+    var url by remember { mutableStateOf(Api.servidor(ctx)) }
+    var urlRemota by remember { mutableStateOf(Api.servidorRemoto(ctx)) }
+    var estado by remember { mutableStateOf("") }
+    var cargado by remember { mutableStateOf(false) }
+    var actividades by remember { mutableStateOf(listOf("ejercicio (sin especificar)")) }
+    var peso by remember { mutableStateOf("") }
+    var altura by remember { mutableStateOf("") }
+    var edad by remember { mutableStateOf("") }
+    var sexo by remember { mutableStateOf("") }
+    var dormir by remember { mutableStateOf("00:00") }
+    var despertar by remember { mutableStateOf("06:00") }
+    var usarFinde by remember { mutableStateOf(false) }
+    var dormirFinde by remember { mutableStateOf("01:00") }
+    var despertarFinde by remember { mutableStateOf("08:00") }
+    var detectorPersonal by remember { mutableStateOf(true) }
+    val habituales = remember { mutableStateListOf<EjercicioHabitual>() }
+    var actAhora by remember { mutableStateOf("caminar a paso ligero") }
+    var minAhora by remember { mutableStateOf("30") }
+    var haceMin by remember { mutableIntStateOf(0) }
+    var pasosActivo by remember { mutableStateOf(ServicioPasos.activo(ctx)) }
+
+    suspend fun cargar() {
+        try {
+            val r = Api.perfil(ctx)
+            val p = r.getJSONObject("perfil")
+            actividades = r.optJSONObject("actividades")?.keys()?.asSequence()?.toList() ?: actividades
+            fun s(k: String) = if (p.isNull(k)) "" else p.optString(k)
+            peso = s("peso_kg"); altura = s("altura_cm"); edad = s("edad"); sexo = s("sexo")
+            dormir = s("dormir"); despertar = s("despertar"); usarFinde = p.optBoolean("usar_finde")
+            dormirFinde = s("dormir_finde"); despertarFinde = s("despertar_finde")
+            detectorPersonal = p.optBoolean("detector_horario_personal", true)
+            habituales.clear()
+            val h = p.optJSONArray("ejercicio_habitual") ?: JSONArray()
+            for (i in 0 until h.length()) {
+                val e = h.getJSONObject(i)
+                val d = e.optJSONArray("dias") ?: JSONArray()
+                habituales += EjercicioHabitual((0 until d.length()).map { d.getString(it) }.toSet(),
+                    e.optString("hora", "18:00"), e.optString("minutos", "30").removeSuffix(".0"),
+                    e.optString("actividad", "ejercicio (sin especificar)"))
+            }
+            cargado = true
+            estado = "✅ Conectado por ${if (Api.activo(ctx) == "afuera") "Tailscale (afuera)" else "wifi de casa"}" +
+                    " · pasos hoy: ${r.optInt("pasos_hoy")}"
+        } catch (e: Exception) { estado = "❌ ${e.message}" }
+    }
+    LaunchedEffect(Unit) { cargar() }
+
+    val permisos = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
+        if (res[Manifest.permission.ACTIVITY_RECOGNITION] == true) {
+            ServicioPasos.marcarActivo(ctx, true); ServicioPasos.iniciar(ctx); pasosActivo = true
+        } else Toast.makeText(ctx, "Sin permiso de actividad física no se pueden contar pasos", Toast.LENGTH_LONG).show()
+    }
+
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 8.dp)) {
+        Tarjeta("👁️ Lectura") {
+            Text("Tamaño del texto y de los gráficos", color = TEXTO)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
+                listOf(1.0f to "100%", 1.15f to "115%", 1.3f to "130%", 1.5f to "150%").forEach { (v, n) ->
+                    FilterChip(selected = kotlin.math.abs(Lectura.escala.floatValue - v) < 0.01f,
+                        onClick = { Lectura.guardar(ctx, v) }, label = { Text(n) })
+                }
+            }
+        }
+        Tarjeta("Servidor (tu PC)") {
+            Text("La ventana \"4 Servidor celular\" de iniciar_todo.bat muestra la dirección de casa (http://192.168.x.x:8766). " +
+                    "Para usarla afuera, poné también la de Tailscale (http://100.x.x.x:8766): la app prueba una y si no responde, la otra.",
+                color = MUDO, fontSize = 13.sp)
+            OutlinedTextField(url, { url = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("En casa (wifi)") })
+            OutlinedTextField(urlRemota, { urlRemota = it }, Modifier.fillMaxWidth(), singleLine = true,
+                label = { Text("Fuera de casa (Tailscale)") }, placeholder = { Text("http://100.x.x.x:8766") })
+            Button(onClick = {
+                Api.guardarServidor(ctx, url); Api.guardarServidorRemoto(ctx, urlRemota); estado = "Probando…"
+                alcance.launch { cargar() }
+            }, modifier = Modifier.padding(top = 6.dp)) { Text("Guardar y probar") }
+            if (estado.isNotEmpty()) Text(estado, color = TEXTO, modifier = Modifier.padding(top = 6.dp))
+        }
+
+        Tarjeta("👣 Pasos") {
+            if (!ServicioPasos.hayContador(ctx)) Text("Este celular no tiene contador de pasos.", color = NARANJA)
+            else Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Contar pasos con el celular", color = TEXTO, modifier = Modifier.weight(1f))
+                Switch(checked = pasosActivo, onCheckedChange = { on ->
+                    if (on) {
+                        val falta = mutableListOf<String>()
+                        if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACTIVITY_RECOGNITION) != PackageManager.PERMISSION_GRANTED)
+                            falta += Manifest.permission.ACTIVITY_RECOGNITION
+                        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+                            falta += Manifest.permission.POST_NOTIFICATIONS
+                        if (falta.isEmpty()) { ServicioPasos.marcarActivo(ctx, true); ServicioPasos.iniciar(ctx); pasosActivo = true }
+                        else permisos.launch(falta.toTypedArray())
+                    } else { ServicioPasos.marcarActivo(ctx, false); ServicioPasos.detener(ctx); pasosActivo = false }
+                })
+            }
+            Text("Usa el contador de hardware del celular (casi no gasta batería). Los pasos se mandan a la PC cada 5 min; " +
+                    "si no hay conexión, se guardan y se mandan después.", color = MUDO, fontSize = 12.sp)
+        }
+
+        if (cargado) {
+            Tarjeta("😴 Horario de sueño") {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CampoHora("Me duermo", dormir, Modifier.weight(1f)) { dormir = it }
+                    CampoHora("Me despierto", despertar, Modifier.weight(1f)) { despertar = it }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
+                    Text("Otro horario sáb. y dom.", color = TEXTO, modifier = Modifier.weight(1f))
+                    Switch(checked = usarFinde, onCheckedChange = { usarFinde = it })
+                }
+                if (usarFinde) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CampoHora("Me duermo", dormirFinde, Modifier.weight(1f)) { dormirFinde = it }
+                    CampoHora("Me despierto", despertarFinde, Modifier.weight(1f)) { despertarFinde = it }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
+                    Text("Buscar ingestas solo mientras estoy despierto (si no, horario de la tesis 08:00–21:30)",
+                        color = TEXTO, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                    Switch(checked = detectorPersonal, onCheckedChange = { detectorPersonal = it })
+                }
+            }
+
+            Tarjeta("🧍 Perfil (para calcular calorías del ejercicio)") {
+                val num = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(peso, { peso = it }, Modifier.weight(1f), label = { Text("Peso kg") }, keyboardOptions = num, singleLine = true)
+                    OutlinedTextField(altura, { altura = it }, Modifier.weight(1f), label = { Text("Altura cm") }, keyboardOptions = num, singleLine = true)
+                    OutlinedTextField(edad, { edad = it }, Modifier.weight(1f), label = { Text("Edad") }, keyboardOptions = num, singleLine = true)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
+                    FilterChip(selected = sexo == "hombre", onClick = { sexo = "hombre" }, label = { Text("Hombre") })
+                    FilterChip(selected = sexo == "mujer", onClick = { sexo = "mujer" }, label = { Text("Mujer") })
+                }
+                Text("kcal = MET corregido × peso × horas (Compendio de Actividades Físicas 2024). " +
+                        "La corrección usa tu metabolismo en reposo estimado con peso, altura, edad y sexo.",
+                    color = MUDO, fontSize = 12.sp)
+            }
+
+            Tarjeta("🏃 Ejercicio habitual") {
+                Text("Si no sabés qué vas a hacer, dejá \"ejercicio (sin especificar)\".", color = MUDO, fontSize = 12.sp)
+                habituales.forEachIndexed { i, e ->
+                    Column(Modifier.padding(vertical = 6.dp)) {
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                            DIAS.forEach { d ->
+                                FilterChip(selected = d in e.dias, onClick = {
+                                    e.dias = if (d in e.dias) e.dias - d else e.dias + d
+                                }, label = { Text(d.take(2), fontSize = 11.sp) })
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            CampoHora("Hora", e.hora, Modifier.weight(1f)) { e.hora = it }
+                            OutlinedTextField(e.minutos, { e.minutos = it }, Modifier.weight(1f), label = { Text("Minutos") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
+                            TextButton(onClick = { habituales.removeAt(i) }) { Text("Quitar") }
+                        }
+                        SelectorActividad(e.actividad, actividades) { e.actividad = it }
+                    }
+                }
+                OutlinedButton(onClick = {
+                    habituales += EjercicioHabitual(setOf("lun", "mie", "vie"), "18:00", "45", "ejercicio (sin especificar)")
+                }) { Text("+ Agregar horario") }
+            }
+
+            Button(modifier = Modifier.fillMaxWidth().padding(12.dp).height(52.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = VERDE), onClick = {
+                    val p = JSONObject()
+                        .put("peso_kg", peso.replace(",", ".").toDoubleOrNull() ?: JSONObject.NULL)
+                        .put("altura_cm", altura.replace(",", ".").toDoubleOrNull() ?: JSONObject.NULL)
+                        .put("edad", edad.toIntOrNull() ?: JSONObject.NULL).put("sexo", sexo)
+                        .put("dormir", dormir).put("despertar", despertar).put("usar_finde", usarFinde)
+                        .put("dormir_finde", dormirFinde).put("despertar_finde", despertarFinde)
+                        .put("detector_horario_personal", detectorPersonal)
+                        .put("ejercicio_habitual", JSONArray(habituales.map { it.json() }))
+                    alcance.launch {
+                        try { Api.guardarPerfil(ctx, p); Toast.makeText(ctx, "Perfil guardado en la PC", Toast.LENGTH_SHORT).show() }
+                        catch (e: Exception) { Toast.makeText(ctx, "Error: ${e.message}", Toast.LENGTH_LONG).show() }
+                    }
+                }) { Text("Guardar perfil y horarios", color = androidx.compose.ui.graphics.Color(0xFF06210F), fontWeight = FontWeight.SemiBold) }
+
+            Tarjeta("⏱️ Registrar un ejercicio") {
+                SelectorActividad(actAhora, actividades) { actAhora = it }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(minAhora, { minAhora = it }, Modifier.weight(1f), label = { Text("Minutos") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
+                    Column(Modifier.weight(2f)) {
+                        Text("Empezó hace", color = MUDO, fontSize = 12.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            listOf(0, 30, 60, 120).forEach { m ->
+                                FilterChip(selected = haceMin == m, onClick = { haceMin = m },
+                                    label = { Text(if (m == 0) "ahora" else "${m}′", fontSize = 11.sp) })
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Button(onClick = {
+                    val e = JSONObject().put("actividad", actAhora).put("minutos", minAhora.toDoubleOrNull() ?: 30.0)
+                        .put("inicio_utc", Instant.ofEpochMilli(System.currentTimeMillis() - haceMin * 60_000L).toString())
+                    alcance.launch {
+                        try {
+                            val r = Api.ejercicio(ctx, e)
+                            Toast.makeText(ctx, "Registrado: ${r.optDouble("kcal").toInt()} kcal", Toast.LENGTH_LONG).show()
+                        } catch (ex: Exception) { Toast.makeText(ctx, "Error: ${ex.message}", Toast.LENGTH_LONG).show() }
+                    }
+                }) { Text("Registrar") }
+            }
+        }
+
+        Tarjeta("Importante") {
+            Text("Las predicciones son una orientación para anticiparte y aprender. No las uses para decidir dosis de " +
+                    "insulina ni otros tratamientos.", color = MUDO, fontSize = 13.sp)
+        }
+    }
+}

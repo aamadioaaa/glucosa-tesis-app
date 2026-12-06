@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>G(t) · S(t) en vivo</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+  :root{
+    --bg:#0e1116; --panel:#161b22; --panel2:#1c232c; --line:#2a323d;
+    --txt:#e6edf3; --mut:#8b98a8; --g:#4cc2ff; --g2:#2b7bb0;
+    --s:#ff6b6b; --prov:#ffb454; --e:#9d7bff; --ok:#3fd68a; --warn:#ffb454; --bad:#ff5d5d;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:radial-gradient(1200px 600px at 10% -10%,#1a2433 0,var(--bg) 60%);
+       color:var(--txt);font:14px/1.4 "Segoe UI",system-ui,sans-serif;min-height:100vh}
+  header{display:flex;align-items:center;gap:14px;padding:18px 28px 6px}
+  h1{font-size:20px;font-weight:600;margin:0;letter-spacing:.2px}
+  h1 span{color:var(--mut);font-weight:400}
+  .live{display:flex;align-items:center;gap:8px;margin-left:auto;color:var(--mut);font-size:13px}
+  .dot{width:10px;height:10px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 0 rgba(63,214,138,.6);animation:pulse 2s infinite}
+  .dot.stale{background:var(--warn);animation:none}
+  @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(63,214,138,.55)}70%{box-shadow:0 0 0 12px rgba(63,214,138,0)}100%{box-shadow:0 0 0 0 rgba(63,214,138,0)}}
+  main{padding:10px 28px 28px;display:grid;gap:16px}
+  .cards{display:grid;grid-template-columns:1.4fr 1fr 1fr 1.2fr;gap:16px}
+  .card{background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line);
+        border-radius:14px;padding:16px 18px;position:relative;overflow:hidden}
+  .card .lab{color:var(--mut);font-size:12px;text-transform:uppercase;letter-spacing:.8px}
+  .card .big{font-size:44px;font-weight:650;line-height:1.1;margin-top:6px;font-variant-numeric:tabular-nums}
+  .card .big small{font-size:16px;color:var(--mut);font-weight:400;margin-left:4px}
+  .card .sub{color:var(--mut);font-size:12.5px;margin-top:4px}
+  .arrow{display:inline-block;font-size:34px;margin-left:10px;transition:transform .6s}
+  .flash{animation:flash 1.2s ease-out}
+  @keyframes flash{0%{background:rgba(76,194,255,.25)}100%{background:transparent}}
+  .bar{height:6px;background:var(--line);border-radius:4px;margin-top:10px;overflow:hidden}
+  .bar>div{height:100%;background:linear-gradient(90deg,var(--g2),var(--g));width:0;transition:width .8s}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 18px 8px}
+  .phead{display:flex;align-items:center;gap:12px;margin-bottom:6px}
+  .phead h2{font-size:15px;margin:0;font-weight:600}
+  .phead .leg{display:flex;gap:14px;color:var(--mut);font-size:12px;margin-left:8px}
+  .sw{display:inline-block;width:14px;height:3px;border-radius:2px;vertical-align:middle;margin-right:5px}
+  .tools{margin-left:auto;display:flex;gap:6px}
+  button{background:var(--panel2);color:var(--mut);border:1px solid var(--line);border-radius:8px;
+         padding:5px 10px;cursor:pointer;font:inherit;font-size:12px}
+  button.on{color:var(--txt);border-color:var(--g2);background:#16324a}
+  label.chk{color:var(--mut);font-size:12px;display:flex;align-items:center;gap:5px;cursor:pointer}
+  .cv{height:280px}
+  .params{display:grid;grid-template-columns:repeat(8,1fr);gap:10px;margin:4px 0 10px}
+  .pt{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+  .pt b{display:block;font-size:20px;font-weight:600;font-variant-numeric:tabular-nums;margin-top:2px}
+  .pt span{color:var(--mut);font-size:11.5px}
+  table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+  th{color:var(--mut);font-weight:500;text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);font-size:12px}
+  td{padding:7px 8px;border-bottom:1px solid rgba(255,255,255,.04)}
+  .tag{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11.5px;font-weight:600}
+  .vacio{color:var(--mut);padding:10px 8px}
+  footer{color:var(--mut);font-size:12px;padding:0 28px 22px}
+  @media(max-width:1000px){.cards{grid-template-columns:1fr 1fr}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Forzamiento metabólico en vivo <span>· G(t) y S(t)</span></h1>
+  <a href="http://127.0.0.1:8766/caminatas" target="_blank" style="color:#8b98a8;text-decoration:none;font-size:14px;margin-right:14px">🚶 Caminatas</a>
+  <div class="live"><div class="dot" id="dot"></div><span id="estado">conectando…</span></div>
+</header>
+<main>
+  <section class="cards">
+    <div class="card" id="cG">
+      <div class="lab">Glucosa actual</div>
+      <div class="big"><span id="gv">–</span><small>mg/dL</small><span class="arrow" id="ga">·</span></div>
+      <div class="sub" id="gs">–</div>
+    </div>
+    <div class="card" id="cS">
+      <div class="lab">S(t) consolidado</div>
+      <div class="big" id="sv">–</div>
+      <div class="sub" id="ss">–</div>
+    </div>
+    <div class="card">
+      <div class="lab">S(t) provisional (borde)</div>
+      <div class="big" id="pv" style="color:var(--prov)">–</div>
+      <div class="sub" id="ps">últimas 5 muestras, se ajustan</div>
+    </div>
+    <div class="card">
+      <div class="lab">Buffer hacia 12 días</div>
+      <div class="big" id="nv">–<small>/ 1152</small></div>
+      <div class="bar"><div id="nb"></div></div>
+      <div class="sub" id="ns">–</div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="phead">
+      <h2>Glucosa G(t)</h2>
+      <div class="leg">
+        <span><i class="sw" style="background:var(--g)"></i>cada minuto</span>
+        <span><i class="sw" style="background:#fff;height:6px;width:6px;border-radius:50%"></i>grilla 15 min</span>
+        <span><i class="sw" style="background:rgba(63,214,138,.35);height:8px"></i>70–180</span>
+        <span><i class="sw" style="background:#3fd68a;height:2px;border-top:2px dashed #3fd68a;background:none"></i>modelo Langevin</span>
+        <span><i class="sw" style="background:rgba(63,214,138,.25);height:8px"></i>banda p10–p90</span>
+        <span><i class="sw" style="background:#fff"></i>modelo +60′ con S pronosticada</span>
+        <span><i class="sw" style="background:#bbb"></i>pronóstico con S=0</span>
+        <span>🍔 ingesta detectada</span><span>🍽️ comida anotada</span><span>🌅 alba</span>
+      </div>
+      <div class="tools" id="rango">
+        <button data-h="3">3 h</button><button data-h="12" class="on">12 h</button>
+        <button data-h="24">24 h</button><button data-h="0">todo</button>
+      </div>
+    </div>
+    <div class="cv"><canvas id="chG"></canvas></div>
+  </section>
+
+  <section class="panel">
+    <div class="phead">
+      <h2>Forzamiento S(t)</h2>
+      <div class="leg">
+        <span><i class="sw" style="background:var(--s)"></i>consolidado (buffer actual)</span>
+        <span><i class="sw" style="background:var(--prov)"></i>provisional</span>
+        <span><i class="sw" style="background:#ffc878"></i>S 1 min</span>
+        <span><i class="sw" style="background:#00dce6"></i>estimación red</span>
+        <span><i class="sw" style="background:#fff;height:6px;width:6px;border-radius:50%"></i>congelado al consolidarse</span>
+      </div>
+      <div class="tools"><label class="chk"><input type="checkbox" id="verE"> mostrar Ê(t)</label></div>
+    </div>
+    <div class="cv"><canvas id="chS"></canvas></div>
+  </section>
+  <section class="panel">
+    <div class="phead"><h2>Modelo de Langevin con retardo</h2>
+      <div class="leg">dG/dt = −α·(G(t−τ_d) − (B(t)+Δ_b)) + k_f·S(t) + β_n·η(t) &nbsp;(ec. 4.3) · recalibrado con Optuna en cada muestra nueva</div>
+      <div class="tools" id="selPar">
+        <button data-k="alpha" class="on">α</button><button data-k="tau_d">τ_d</button><button data-k="k_f">k_f</button>
+        <button data-k="beta_n">β_n</button><button data-k="delta_b">Δ_b</button><button data-k="rho">ρ</button></div>
+    </div>
+    <div class="params" id="params"></div>
+    <div style="height:170px"><canvas id="chP"></canvas></div>
+  </section>
+
+  <section class="panel">
+    <div class="phead"><h2>Eventos detectados</h2>
+      <div class="leg">detector de la tesis (Sec. 3.3.6): ventanas de 2,5 h entre 08:00 y 21:30 · ΔG ≥ 20 mg/dL · Q ≥ 0,2 · alba 03:00–08:00</div></div>
+    <div id="tablaEv"></div>
+  </section>
+</main>
+<footer id="pie">Se actualiza cada 15 s · Fuente: LibreLinkUp (valor oficial Abbott) · S(t) = ṽ(t)·[0,2 + 0,8·√Ê(t)] (ec. 3.13)</footer>
+
+<script>
+const FLECHAS = {"1":["↓",180,"var(--bad)"],"2":["↘",135,"var(--warn)"],"3":["→",90,"var(--ok)"],
+                 "4":["↗",45,"var(--warn)"],"5":["↑",0,"var(--bad)"]};
+let horas = 12, ultimoT = null, primera = true;
+const ms = s => Date.parse(s);
+const hhmm = v => new Date(v).toLocaleTimeString("es-AR",{hour:"2-digit",minute:"2-digit"});
+const fmtS = v => (v>=0?"+":"") + v.toFixed(3);
+
+Chart.defaults.color = "#8b98a8";
+Chart.defaults.font.family = "Segoe UI, system-ui, sans-serif";
+const grid = {color:"rgba(255,255,255,.06)"};
+
+const banda = {id:"banda", beforeDatasetsDraw(c){
+  const {ctx, chartArea:a, scales:{y}} = c; if(!y) return;
+  const y1 = y.getPixelForValue(180), y2 = y.getPixelForValue(70);
+  ctx.save(); ctx.fillStyle = "rgba(63,214,138,.08)";
+  ctx.fillRect(a.left, Math.max(a.top,y1), a.right-a.left, Math.min(a.bottom,y2)-Math.max(a.top,y1));
+  ctx.restore();
+}};
+const cero = {id:"cero", beforeDatasetsDraw(c){
+  const {ctx, chartArea:a, scales:{y}} = c; const p = y.getPixelForValue(0);
+  if(p<a.top||p>a.bottom) return;
+  ctx.save(); ctx.strokeStyle="rgba(255,255,255,.25)"; ctx.setLineDash([4,4]);
+  ctx.beginPath(); ctx.moveTo(a.left,p); ctx.lineTo(a.right,p); ctx.stroke(); ctx.restore();
+}};
+const COL = {ingesta:{fuerte:"255,92,147",moderada:"255,140,170",posible:"255,190,205"},
+             alba:{fuerte:"157,123,255",moderada:"180,155,255",posible:"205,190,255"}};
+let EVENTOS = [], COMIDAS = [], EJERCICIOS = [];
+const pluginEv = {id:"eventos", beforeDatasetsDraw(c){
+  const {ctx, chartArea:a, scales:{x}} = c;
+  for(const m of COMIDAS){
+    const px = x.getPixelForValue(Date.parse(m.t)); if(px < a.left || px > a.right) continue;
+    ctx.save(); ctx.strokeStyle = "rgba(255,180,84,.9)"; ctx.lineWidth = 2; ctx.setLineDash([2,3]);
+    ctx.beginPath(); ctx.moveTo(px, a.top); ctx.lineTo(px, a.bottom); ctx.stroke();
+    ctx.textAlign = "center"; ctx.font = "22px 'Segoe UI Emoji','Apple Color Emoji',sans-serif";
+    ctx.fillText("🍽️", px, a.bottom - 8);
+    if(c.canvas.id==="chG" && m.hc!=null){ ctx.fillStyle="#ffb454"; ctx.font="600 11px Segoe UI, sans-serif";
+      ctx.fillText(`${m.hc.toFixed(0)} g HC`, px, a.bottom - 34); }
+    ctx.restore();
+  }
+  for(const j of EJERCICIOS){
+    let x1 = x.getPixelForValue(Date.parse(j.a)), x2 = x.getPixelForValue(Date.parse(j.b));
+    if(x2 < a.left || x1 > a.right) continue;
+    x1 = Math.max(x1, a.left); x2 = Math.min(x2, a.right);
+    ctx.save(); ctx.fillStyle = "rgba(63,214,138,.12)"; ctx.fillRect(x1, a.top, x2-x1, a.bottom-a.top);
+    ctx.strokeStyle = "rgba(63,214,138,.7)"; ctx.beginPath(); ctx.moveTo(x1,a.top); ctx.lineTo(x1,a.bottom); ctx.stroke();
+    ctx.textAlign = "center"; ctx.font = "22px 'Segoe UI Emoji','Apple Color Emoji',sans-serif";
+    ctx.fillText("🚶", (x1+x2)/2, a.top+60);
+    if(c.canvas.id==="chG"){ ctx.fillStyle="#3fd68a"; ctx.font="600 11px Segoe UI, sans-serif";
+      ctx.fillText(`${j.act} ${Math.round((Date.parse(j.b)-Date.parse(j.a))/60000)}′`, (x1+x2)/2, a.top+76); }
+    ctx.restore();
+  }
+  for(const e of EVENTOS){
+    const rgb = (COL[e.tipo]||{})[e.cat] || "200,200,200";
+    let x1 = x.getPixelForValue(ms(e.a)), x2 = x.getPixelForValue(ms(e.b));
+    if(x2 < a.left || x1 > a.right) continue;
+    x1 = Math.max(x1, a.left); x2 = Math.min(x2, a.right);
+    ctx.save();
+    ctx.fillStyle = `rgba(${rgb},${e.estado==="en curso"?0.07:0.14})`;
+    ctx.fillRect(x1, a.top, x2-x1, a.bottom-a.top);
+    ctx.strokeStyle = `rgba(${rgb},.7)`; ctx.setLineDash(e.estado==="en curso"?[4,4]:[]);
+    ctx.beginPath(); ctx.moveTo(x1,a.top); ctx.lineTo(x1,a.bottom); ctx.stroke();
+    const ico = e.tipo==="alba" ? "🌅" : "🍔";
+    ctx.textAlign = "center"; ctx.font = "26px 'Segoe UI Emoji','Apple Color Emoji','Noto Color Emoji',sans-serif";
+    ctx.globalAlpha = e.estado==="en curso" ? .55 : 1;
+    ctx.fillText(ico, (x1+x2)/2, a.top+30);
+    ctx.globalAlpha = 1;
+    if(c.canvas.id==="chG"){
+      ctx.fillStyle = `rgb(${rgb})`; ctx.font = "600 11px Segoe UI, sans-serif";
+      ctx.fillText((e.tipo==="alba"?"alba ":"ingesta ")+e.cat+(e.estado==="en curso"?" (en curso)":""), (x1+x2)/2, a.top+48);
+    }
+    ctx.restore();
+  }
+}};
+const ejeX = {type:"linear", grid, ticks:{callback:hhmm, maxTicksLimit:10}};
+const tip = {mode:"nearest", intersect:false, callbacks:{title:i=>hhmm(i[0].parsed.x)}};
+
+const chG = new Chart(document.getElementById("chG"), {
+  type:"line", plugins:[banda, pluginEv],
+  data:{datasets:[
+    {label:"G 1 min", data:[], borderColor:"#4cc2ff", backgroundColor:"rgba(76,194,255,.12)",
+     fill:"start", borderWidth:2, pointRadius:0, tension:.25},
+    {label:"G 15 min", data:[], showLine:false, pointRadius:3.5, pointBackgroundColor:"#fff",
+     pointBorderColor:"#4cc2ff", pointBorderWidth:1.5},
+    {label:"p10", data:[], borderWidth:0, pointRadius:0, fill:false, tension:.3},
+    {label:"p90", data:[], borderWidth:0, pointRadius:0, fill:"-1", backgroundColor:"rgba(63,214,138,.16)", tension:.3},
+    {label:"G modelo", data:[], borderColor:"#3fd68a", borderDash:[6,4], borderWidth:2, pointRadius:0, tension:.3},
+    {label:"pro lo", data:[], borderWidth:0, pointRadius:0, fill:false},
+    {label:"pro hi", data:[], borderWidth:0, pointRadius:0, fill:"-1", backgroundColor:"rgba(157,123,255,.22)"},
+    {label:"pronóstico", data:[], borderColor:"rgba(255,255,255,.85)", borderDash:[5,4], borderWidth:2.2, pointRadius:0},
+    {label:"modelo 1 min", data:[], borderColor:"rgba(255,255,255,.55)", borderWidth:1.2, pointRadius:0},
+    {label:"pronóstico S=0", data:[], borderColor:"rgba(200,200,200,.7)", borderDash:[2,4], borderWidth:1.5, pointRadius:0}
+  ]},
+  options:{maintainAspectRatio:false, animation:{duration:700}, parsing:false,
+    scales:{x:ejeX, y:{grid, title:{display:true,text:"mg/dL"}}},
+    plugins:{legend:{display:false}, tooltip:tip}}
+});
+
+const chS = new Chart(document.getElementById("chS"), {
+  type:"line", plugins:[cero, pluginEv],
+  data:{datasets:[
+    {label:"S consolidado", data:[], borderColor:"#ff6b6b", backgroundColor:"rgba(255,107,107,.10)",
+     fill:"origin", borderWidth:2.2, pointRadius:0, tension:.3},
+    {label:"S provisional", data:[], borderColor:"#ffb454", borderDash:[6,4], borderWidth:2,
+     pointRadius:3, pointBackgroundColor:"#ffb454", tension:.3},
+    {label:"S congelado", data:[], showLine:false, pointRadius:3.5, pointBackgroundColor:"#fff",
+     pointBorderColor:"#ff6b6b", pointBorderWidth:1.5},
+    {label:"Ê(t)", data:[], borderColor:"#9d7bff", borderWidth:1.5, pointRadius:0, yAxisID:"y2",
+     hidden:true, tension:.3},
+    {label:"S 1 min", data:[], borderColor:"rgba(255,200,120,.9)", borderWidth:1.3, pointRadius:0},
+    {label:"red lo", data:[], borderWidth:0, pointRadius:0, fill:false},
+    {label:"red hi", data:[], borderWidth:0, pointRadius:0, fill:"-1", backgroundColor:"rgba(0,220,230,.16)"},
+    {label:"S red", data:[], borderColor:"#00dce6", borderWidth:2.2, pointRadius:0, tension:.2},
+    {label:"S pronosticada", data:[], borderColor:"#00dce6", borderDash:[5,4], borderWidth:2, pointRadius:0}
+  ]},
+  options:{maintainAspectRatio:false, animation:{duration:700}, parsing:false,
+    scales:{x:ejeX, y:{grid, title:{display:true,text:"S(t)"}},
+            y2:{position:"right", min:0, max:1, display:false, grid:{display:false}}},
+    plugins:{legend:{display:false}, tooltip:tip}}
+});
+
+let parK = "alpha";
+const chP = new Chart(document.getElementById("chP"), {
+  type:"line", data:{datasets:[{data:[], borderColor:"#3fd68a", backgroundColor:"rgba(63,214,138,.12)",
+    fill:"start", borderWidth:2, pointRadius:2.5, tension:.2}]},
+  options:{maintainAspectRatio:false, animation:{duration:500}, parsing:false,
+    scales:{x:{type:"linear", grid, ticks:{callback:hhmm, maxTicksLimit:8}}, y:{grid}},
+    plugins:{legend:{display:false}, tooltip:tip}}
+});
+let PAR = [];
+function dibujarPar(){
+  chP.data.datasets[0].data = PAR.filter(r=>r[parK]!=null).map(r=>({x:Date.parse(r.calculado_en), y:r[parK]}));
+  chP.update();
+}
+document.querySelectorAll("#selPar button").forEach(b=>b.onclick=()=>{
+  document.querySelectorAll("#selPar button").forEach(x=>x.classList.remove("on"));
+  b.classList.add("on"); parK = b.dataset.k; dibujarPar();
+});
+
+function recorte(arr){
+  if(!horas || !arr.length) return arr;
+  const fin = Math.max(...arr.map(p=>p.x)); return arr.filter(p=>p.x >= fin - horas*3600e3);
+}
+
+async function actualizar(){
+  let d;
+  try { d = await (await fetch("/datos",{cache:"no-store"})).json(); }
+  catch(e){ document.getElementById("estado").textContent="sin conexión con visualizador.py";
+            document.getElementById("dot").classList.add("stale"); return; }
+
+  const act = d.actual.filter(r=>r.g!=null);
+  const g1 = act.map(r=>({x:ms(r.t), y:r.g}));
+  const g15 = d.historial.filter(r=>r.g!=null).map(r=>({x:ms(r.t), y:r.g}));
+  // la curva de 1 min arranca con el historial para no quedar vacia
+  const desde = g1.length ? g1[0].x : Infinity;
+  const gLinea = g15.filter(p=>p.x<desde).concat(g1).sort((a,b)=>a.x-b.x);
+
+  chG.data.datasets[0].data = recorte(gLinea);
+  chG.data.datasets[1].data = recorte(g15);
+
+  const sC = d.s.filter(r=>!r.p && r.s!=null).map(r=>({x:ms(r.t), y:r.s}));
+  const sPraw = d.s.filter(r=>r.p && r.s!=null).map(r=>({x:ms(r.t), y:r.s}));
+  const sP = sC.length ? [sC[sC.length-1]].concat(sPraw) : sPraw;
+  chS.data.datasets[0].data = recorte(sC);
+  chS.data.datasets[1].data = recorte(sP);
+  chS.data.datasets[2].data = recorte(d.consolidado.filter(r=>r.s!=null).map(r=>({x:ms(r.t), y:r.s})));
+  chS.data.datasets[3].data = recorte(d.s.filter(r=>r.e!=null).map(r=>({x:ms(r.t), y:r.e})));
+  // misma ventana temporal en ambos graficos
+  const xs = chG.data.datasets[0].data.map(p=>p.x);
+  const xf = (d.pronostico||[]).map(r=>ms(r.t));
+  if(xs.length){ for(const c of [chG,chS]){ c.options.scales.x.min=Math.min(...xs); c.options.scales.x.max=Math.max(...xs, ...xf);} }
+  const mod = (d.modelo||[]).filter(r=>r.g!=null);
+  chG.data.datasets[2].data = recorte(mod.map(r=>({x:ms(r.t), y:r.lo})));
+  chG.data.datasets[3].data = recorte(mod.map(r=>({x:ms(r.t), y:r.hi})));
+  chG.data.datasets[4].data = recorte(mod.map(r=>({x:ms(r.t), y:r.g})));
+  const pro = (d.pronostico||[]).filter(r=>r.g!=null);
+  chG.data.datasets[5].data = []; chG.data.datasets[6].data = [];
+  chG.data.datasets[7].data = pro.map(r=>({x:ms(r.t), y:r.g}));
+  chG.data.datasets[9].data = pro.filter(r=>r.g0!=null).map(r=>({x:ms(r.t), y:r.g0}));
+  chS.data.datasets[4].data = recorte((d.s1||[]).filter(r=>r.s!=null).map(r=>({x:ms(r.t), y:r.s})));
+  const sr = (d.s_red||[]).filter(r=>r.s!=null);
+  chS.data.datasets[5].data = sr.map(r=>({x:ms(r.t), y:r.lo}));
+  chS.data.datasets[6].data = sr.map(r=>({x:ms(r.t), y:r.hi}));
+  chS.data.datasets[7].data = sr.map(r=>({x:ms(r.t), y:r.s}));
+  chS.data.datasets[8].data = pro.filter(r=>r.s!=null).map(r=>({x:ms(r.t), y:r.s}));
+  chG.data.datasets[8].data = [];   // modelo de 1 min: uso interno, no se grafica
+  PAR = d.parametros || [];
+  const P = PAR[PAR.length-1];
+  const pt = (l,v,u="") => `<div class="pt"><span>${l}</span><b>${v}</b>${u?`<span>${u}</span>`:""}</div>`;
+  document.getElementById("params").innerHTML = P ? [
+    pt("α", P.alpha.toFixed(4), "1/min"), pt("τ_d", P.tau_d.toFixed(1), "min"), pt("k_f", P.k_f.toFixed(2)),
+    pt("β_n", P.beta_n.toFixed(2)), pt("Δ_b", P.delta_b.toFixed(1), "mg/dL"),
+    pt("ρ", P.rho.toFixed(3)), pt("RMSE", P.rmse.toFixed(1), "mg/dL"),
+    pt("estado", P.estado, `n=${P.n_buffer} · ${P.calculado_en.slice(11,16)}`)].join("")
+    : '<div class="vacio">Esperando la primera calibración (corre iniciar_langevin.bat).</div>';
+  dibujarPar();
+  EVENTOS = d.eventos || [];
+  COMIDAS = d.comidas || [];
+  EJERCICIOS = d.ejercicios || [];
+  chG.update(); chS.update();
+  const tb = document.getElementById("tablaEv");
+  if(!EVENTOS.length){ tb.innerHTML = '<div class="vacio">Sin eventos en el buffer actual.</div>'; }
+  else {
+    const filas = EVENTOS.slice().sort((p,q)=>ms(q.a)-ms(p.a)).map(e=>{
+      const rgb = (COL[e.tipo]||{})[e.cat] || "200,200,200";
+      return `<tr><td><span class="tag" style="background:rgba(${rgb},.18);color:rgb(${rgb})">${e.tipo==="alba"?"🌅":"🍔"} ${e.tipo} · ${e.cat}</span></td>
+        <td>${hhmm(ms(e.a))} – ${hhmm(ms(e.b))}</td><td>${e.dg!=null?"+"+e.dg.toFixed(0)+" mg/dL":"–"}</td>
+        <td>${e.q!=null?e.q.toFixed(2):"–"}</td><td>${e.ig!=null?e.ig.toFixed(2):"–"}</td>
+        <td>${e.is!=null?e.is.toFixed(2):"–"}</td><td>${e.w!=null?e.w.toFixed(2):"–"}</td>
+        <td style="color:${e.estado==="en curso"?"var(--prov)":"var(--ok)"}">${e.estado}</td></tr>`;}).join("");
+    tb.innerHTML = `<table><tr><th>evento</th><th>ventana</th><th>ΔG</th><th>Q</th><th>I_G</th><th>I_S</th><th>W</th><th>estado</th></tr>${filas}</table>`;
+  }
+
+  // tarjetas
+  if(act.length){
+    const u = act[act.length-1], f = FLECHAS[u.tr] || ["·",90,"var(--mut)"];
+    const col = u.g<70||u.g>250 ? "var(--bad)" : (u.g>180 ? "var(--warn)" : "var(--txt)");
+    const gv = document.getElementById("gv"); gv.textContent = Math.round(u.g); gv.style.color = col;
+    const ga = document.getElementById("ga"); ga.textContent = f[0]; ga.style.color = f[2];
+    const edad = (Date.now()-ms(u.t))/60e3;
+    document.getElementById("gs").textContent =
+      `${hhmm(ms(u.t))} · hace ${Math.max(0,Math.round(edad))} min · sensor ${u.sn} · día ${(u.ms/1440).toFixed(1)}`;
+    const viva = edad < 5;
+    document.getElementById("dot").classList.toggle("stale", !viva);
+    document.getElementById("estado").textContent = viva ? "en vivo" : `última lectura hace ${Math.round(edad)} min`;
+    if(ultimoT && u.t !== ultimoT){
+      const c = document.getElementById("cG"); c.classList.remove("flash"); void c.offsetWidth; c.classList.add("flash");
+    }
+    ultimoT = u.t;
+  }
+  if(sC.length){
+    const u = sC[sC.length-1], sv = document.getElementById("sv");
+    sv.textContent = fmtS(u.y); sv.style.color = u.y>=0 ? "var(--s)" : "#7fb8ff";
+    document.getElementById("ss").textContent = `${hhmm(u.x)} · ${u.y>=0?"forzamiento ascendente":"forzamiento descendente"}`;
+  }
+  if(sPraw.length){
+    const u = sPraw[sPraw.length-1];
+    document.getElementById("pv").textContent = fmtS(u.y);
+    document.getElementById("ps").textContent = `${hhmm(u.x)} · se ajusta al llegar más datos`;
+  }
+  const n = d.s.length;
+  document.getElementById("nv").innerHTML = `${n}<small>/ 1152</small>`;
+  document.getElementById("nb").style.width = Math.min(100, n/1152*100) + "%";
+  const falta = Math.max(0, 1152-n)*15/60/24;
+  document.getElementById("ns").textContent = n>=1152 ? "comparable con la tesis"
+      : `faltan ${falta.toFixed(1)} días para escala comparable con la tesis`;
+  primera = false;
+}
+
+document.querySelectorAll("#rango button").forEach(b=>b.onclick=()=>{
+  document.querySelectorAll("#rango button").forEach(x=>x.classList.remove("on"));
+  b.classList.add("on"); horas = +b.dataset.h; actualizar();
+});
+document.getElementById("verE").onchange = e => { chS.data.datasets[3].hidden = !e.target.checked; chS.update(); };
+actualizar(); setInterval(actualizar, 15000);
+</script>
+</body>
+</html>

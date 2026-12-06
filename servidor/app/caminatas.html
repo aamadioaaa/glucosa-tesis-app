@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Caminatas</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+  :root{--bg:#07090d;--panel:#151b24;--borde:#45526a;--txt:#ffffff;--mut:#d0dae6;--azul:#4cc2ff;--verde:#3fd68a;--nar:#ffb454;--rojo:#ff5d5d;--cian:#00dce6}
+  *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--txt);font-family:Segoe UI,system-ui,sans-serif;font-size:16px}
+  header{padding:14px 18px;display:flex;align-items:center;gap:12px;border-bottom:1px solid var(--borde)}
+  header h1{font-size:18px;margin:0} header a{color:var(--mut);text-decoration:none;font-size:13px}
+  main{display:grid;grid-template-columns:300px 1fr;gap:14px;padding:14px}
+  body.solo main{grid-template-columns:1fr;padding:8px} body.solo header{display:none} body.solo #lista{max-height:170px;overflow:auto}
+  .card{background:var(--panel);border:1px solid var(--borde);border-radius:16px;padding:12px}
+  #lista .it{padding:10px;border-radius:12px;cursor:pointer;border:1px solid transparent;margin-bottom:6px}
+  #lista .it:hover,#lista .it.on{border-color:var(--borde);background:#1a2435}
+  .it b{font-size:16px} .it span{display:block;color:var(--mut);font-size:14px;margin-top:2px}
+  .vivo{color:var(--verde);font-weight:600}
+  #mapa{height:420px;border-radius:12px} body.solo #mapa{height:300px}
+  .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px;margin:12px 0}
+  .tile{background:#111927;border:1px solid var(--borde);border-radius:12px;padding:8px 10px}
+  .tile span{color:var(--mut);font-size:13px;text-transform:uppercase;letter-spacing:.5px} .tile b{display:block;font-size:24px;margin-top:2px}
+  .ley{display:flex;gap:14px;flex-wrap:wrap;color:var(--mut);font-size:14px;margin-top:6px}
+  .ley i{display:inline-block;width:18px;height:4px;border-radius:2px;margin-right:5px;vertical-align:middle}
+  #graf{height:230px} .vacio{color:var(--mut);padding:30px;text-align:center}
+  @media (max-width:800px){main{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header><h1>🚶 Caminatas</h1><a href="/">← app</a><span id="estado" style="margin-left:auto;color:var(--mut);font-size:13px"></span></header>
+<main>
+  <div id="lista" class="card"><div class="vacio">cargando…</div></div>
+  <div>
+    <div class="card"><div id="mapa"></div>
+      <div class="ley"><span><i style="background:#3fd68a"></i>70–180</span><span><i style="background:#ffb454"></i>180–250</span>
+        <span><i style="background:#ff5d5d"></i>&lt;70 o &gt;250</span><span><i style="background:#8b98a8"></i>sin dato</span>
+        <span>el color es la glucosa en ese punto del recorrido</span></div></div>
+    <div class="tiles" id="tiles"></div>
+    <div class="card"><div id="graf"><canvas id="cv"></canvas></div>
+      <div class="ley"><span><i style="background:#4cc2ff"></i>glucosa</span><span><i style="background:#00dce6"></i>S(t) 1 min</span>
+        <span><i style="background:rgba(63,214,138,.4)"></i>caminata</span><span><i style="background:#ffb454"></i>pasos/min</span></div></div>
+  </div>
+</main>
+<script>
+const Q = new URLSearchParams(location.search);
+if (Q.get("solo")) document.body.classList.add("solo");
+let sel = Q.get("id"), mapa, capa, graf;
+const hhmm = t => new Date(t).toLocaleTimeString("es-AR",{hour:"2-digit",minute:"2-digit"});
+const fecha = t => new Date(t).toLocaleDateString("es-AR",{weekday:"short",day:"numeric",month:"short"});
+const col = g => g==null ? "#8b98a8" : (g<70||g>250 ? "#ff5d5d" : (g>180 ? "#ffb454" : "#3fd68a"));
+
+function iniMapa(){
+  mapa = L.map("mapa",{zoomControl:true});
+  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
+    {maxZoom:19, attribution:"© OpenStreetMap"}).addTo(mapa);
+  capa = L.layerGroup().addTo(mapa);
+  mapa.setView([-34.6,-58.45], 12);
+}
+
+async function cargarLista(){
+  const l = await (await fetch("/api/caminatas",{cache:"no-store"})).json();
+  const div = document.getElementById("lista");
+  if(!l.length){ div.innerHTML = '<div class="vacio">Todavía no hay caminatas.<br>Iniciá una desde la app del celular.</div>'; return l; }
+  div.innerHTML = l.map(c=>`<div class="it ${c.id===sel?"on":""}" data-id="${c.id}">
+     <b>${fecha(c.inicio)} · ${hhmm(c.inicio)}</b> ${c.estado==="en curso"?'<span class="vivo">● en curso</span>':""}
+     <span>${c.distancia_km} km · ${Math.round(c.minutos)} min · ${c.pasos} pasos${c.dg_durante!=null?` · ΔG ${c.dg_durante>0?"+":""}${c.dg_durante}`:""}</span></div>`).join("");
+  div.querySelectorAll(".it").forEach(e=>e.onclick=()=>{ sel=e.dataset.id; history.replaceState(null,"","?id="+sel+(Q.get("solo")?"&solo=1":"")); cargarLista(); mostrar(); });
+  return l;
+}
+
+async function mostrar(){
+  if(!sel) return;
+  const c = await (await fetch("/api/caminata?id="+encodeURIComponent(sel),{cache:"no-store"})).json();
+  if(c.error){ document.getElementById("tiles").innerHTML = `<div class="vacio">${c.error}</div>`; return; }
+  document.getElementById("estado").textContent = c.estado==="en curso" ? "● grabando, se actualiza sola" : "";
+  capa.clearLayers();
+  const r = c.recorrido;
+  for(let i=1;i<r.length;i++){
+    L.polyline([[r[i-1][1],r[i-1][2]],[r[i][1],r[i][2]]],{color:col(r[i][3]),weight:6,opacity:.9}).addTo(capa);
+  }
+  if(!r.length){ document.getElementById("estado").textContent = c.notas || "sin recorrido GPS"; }
+  if(r.length){
+    L.circleMarker([r[0][1],r[0][2]],{radius:7,color:"#fff",fillColor:"#3fd68a",fillOpacity:1}).bindTooltip("inicio "+hhmm(r[0][0]*1000)).addTo(capa);
+    const u=r[r.length-1];
+    L.circleMarker([u[1],u[2]],{radius:7,color:"#fff",fillColor:c.estado==="en curso"?"#4cc2ff":"#ff5d5d",fillOpacity:1})
+      .bindTooltip((c.estado==="en curso"?"ahora ":"fin ")+hhmm(u[0]*1000)+(u[3]!=null?` · ${Math.round(u[3])} mg/dL`:"")).addTo(capa);
+    mapa.fitBounds(L.latLngBounds(r.map(p=>[p[1],p[2]])).pad(0.15)); centrarEnMi = false;
+  }
+  const f = (v,d=0)=> v==null?"–":Number(v).toFixed(d);
+  const t = (n,v,u="")=>`<div class="tile"><span>${n}</span><b>${v}<small style="font-size:12px;color:var(--mut)"> ${u}</small></b></div>`;
+  document.getElementById("tiles").innerHTML = [
+    t(c.distancia_estimada?"distancia (por pasos)":"distancia",f(c.distancia_km,2),"km"), t("tiempo",f(c.minutos),"min"), t("velocidad",f(c.kmh,1),"km/h"),
+    t("ritmo",c.ritmo_min_km?f(c.ritmo_min_km,1):"–","min/km"), t("pasos",c.pasos), t("gasto",f(c.kcal),"kcal"),
+    t("G inicio",f(c.g_inicio),"mg/dL"), t("G fin",f(c.g_fin),"mg/dL"),
+    t("ΔG caminando",c.dg_durante==null?"–":(c.dg_durante>0?"+":"")+f(c.dg_durante),"mg/dL"),
+    t("mín. 1 h después",f(c.g_min_1h_despues),"mg/dL")].join("");
+  const ms = s=>Date.parse(s), a=ms(c.inicio), b=ms(c.fin);
+  const franja = {id:"franja",beforeDatasetsDraw(ch){const {ctx,chartArea:A,scales:{x}}=ch;
+    const x1=Math.max(A.left,x.getPixelForValue(a)), x2=Math.min(A.right,x.getPixelForValue(b));
+    ctx.save();ctx.fillStyle="rgba(63,214,138,.13)";ctx.fillRect(x1,A.top,x2-x1,A.bottom-A.top);ctx.restore();}};
+  const ds = [
+    {label:"glucosa",data:c.glucosa.map(p=>({x:ms(p[0]),y:p[1]})),borderColor:"#5ccbff",borderWidth:3,pointRadius:0,yAxisID:"y"},
+    {label:"S",data:c.S.map(p=>({x:ms(p[0]),y:p[1]})),borderColor:"#00dce6",borderWidth:1.5,pointRadius:0,yAxisID:"y2"},
+    {label:"pasos",type:"bar",data:c.pasos_min.map(p=>({x:ms(p[0]),y:p[1]})),backgroundColor:"rgba(255,180,84,.5)",yAxisID:"y3",barThickness:2}];
+  if(graf) graf.destroy();
+  graf = new Chart(document.getElementById("cv"),{type:"line",data:{datasets:ds},plugins:[franja],
+    options:{maintainAspectRatio:false,animation:false,parsing:false,
+      scales:{x:{type:"linear",ticks:{callback:v=>hhmm(v),color:"#d0dae6",maxTicksLimit:8},grid:{color:"rgba(255,255,255,.16)"}},
+        y:{title:{display:true,text:"mg/dL",color:"#d0dae6"},ticks:{color:"#d0dae6"},grid:{color:"rgba(255,255,255,.16)"}},
+        y2:{position:"right",ticks:{color:"#00dce6"},grid:{display:false}},
+        y3:{display:false,min:0,max:600}},
+      plugins:{legend:{display:false},tooltip:{mode:"nearest",intersect:false,callbacks:{title:i=>hhmm(i[0].parsed.x)}}}}});
+}
+
+// ---- ubicacion actual: la manda la app (window.miUbicacion) o el navegador si es contexto seguro
+let yo = null, yoPrec = null, centrarEnMi = true;
+window.miUbicacion = function(lat, lon, prec){
+  const p = [lat, lon];
+  if(!yo){
+    yoPrec = L.circle(p, {radius: prec||20, color:"#5ccbff", weight:1, fillColor:"#5ccbff", fillOpacity:.15}).addTo(mapa);
+    yo = L.circleMarker(p, {radius:9, color:"#ffffff", weight:3, fillColor:"#1e90ff", fillOpacity:1}).addTo(mapa)
+          .bindTooltip("vos");
+  } else { yo.setLatLng(p); yoPrec.setLatLng(p).setRadius(prec||20); }
+  if(centrarEnMi){ mapa.setView(p, Math.max(mapa.getZoom(), 16)); centrarEnMi = false; }
+};
+function botonUbicacion(){
+  const B = L.Control.extend({onAdd(){
+    const b = L.DomUtil.create("a","leaflet-bar");
+    b.href="#"; b.title="Centrar en mi ubicación"; b.innerHTML="📍";
+    b.style.cssText="display:block;width:44px;height:44px;line-height:44px;text-align:center;font-size:24px;background:#151b24";
+    L.DomEvent.on(b,"click",e=>{ L.DomEvent.preventDefault(e);
+      if(yo) mapa.setView(yo.getLatLng(), Math.max(mapa.getZoom(), 16)); else centrarEnMi = true;
+      if(window.Android && Android.pedirUbicacion) Android.pedirUbicacion(); });
+    return b; }});
+  new B({position:"topright"}).addTo(mapa);
+}
+function ubicacionNavegador(){
+  if(window.Android || !window.isSecureContext || !navigator.geolocation) return;
+  navigator.geolocation.watchPosition(p=>miUbicacion(p.coords.latitude, p.coords.longitude, p.coords.accuracy),
+    ()=>{}, {enableHighAccuracy:true, maximumAge:15000});
+}
+
+(async()=>{
+  iniMapa(); botonUbicacion(); ubicacionNavegador();
+  const l = await cargarLista();
+  if(!sel && l.length){ sel=l[0].id; await cargarLista(); }
+  await mostrar();
+  setInterval(async()=>{ const l=await cargarLista(); if(l.find(c=>c.id===sel&&c.estado==="en curso")) mostrar(); }, 30000);
+})();
+</script>
+</body>
+</html>

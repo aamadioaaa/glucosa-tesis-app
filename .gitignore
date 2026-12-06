@@ -1,0 +1,36 @@
+# ---- datos personales: NUNCA subir ----
+servidor/*.csv
+servidor/*.png
+servidor/libreup_config.json
+servidor/app_config.json
+servidor/perfil.json
+servidor/comidas_fotos/
+servidor/caminatas/
+servidor/_to_delete/
+servidor/modelos/*
+!servidor/modelos/.gitkeep
+!servidor/modelos/nutriconsistnet_estructura.txt
+exploracion_ble/*.csv
+exploracion_ble/*.txt
+exploracion_ble/*.zip
+exploracion_ble/captura_bt/
+*.bak
+*.bak[0-9]
+*.tmp
+
+# ---- Python ----
+__pycache__/
+*.pyc
+.venv/
+.ipynb_checkpoints/
+
+# ---- Android ----
+android/GlucosaS/local.properties
+android/GlucosaS/.gradle/
+android/GlucosaS/.kotlin/
+android/GlucosaS/.idea/
+android/GlucosaS/build/
+android/GlucosaS/app/build/
+*.apk
+*.keystore
+*.jks

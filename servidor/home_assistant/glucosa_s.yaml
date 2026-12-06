@@ -1,0 +1,171 @@
+# ==========================================================================================
+#  Glucosa S(t) -> Home Assistant
+#  Paquete: copiar este archivo a /config/packages/glucosa_s.yaml de Home Assistant
+#  (ver INSTALAR_HOME_ASSISTANT.txt). Reemplazar IP_DE_LA_PC por la IP de casa de la PC
+#  (la muestra la ventana "4 Servidor celular" al iniciar, p. ej. 192.168.0.23).
+#
+#  Los datos salen de app_comidas.py (puerto 8766), ruta /api/ha, una vez por minuto.
+#  Las predicciones son del modelo experimental: NO usarlas para decidir dosis de insulina.
+# ==========================================================================================
+
+rest:
+  - resource: http://IP_DE_LA_PC:8766/api/ha
+    scan_interval: 60
+    timeout: 20
+    sensor:
+      - name: "Glucosa"
+        unique_id: glucosa_s_glucosa
+        unit_of_measurement: "mg/dL"
+        state_class: measurement
+        icon: mdi:diabetes
+        value_template: "{{ value_json.glucosa }}"
+        json_attributes:
+          - tendencia
+          - tendencia_texto
+          - hora_utc
+          - minutos_desde_lectura
+          - sensor
+      - name: "Glucosa tendencia"
+        unique_id: glucosa_s_tendencia
+        icon: mdi:trending-up
+        value_template: "{{ value_json.tendencia_texto }}"
+      - name: "Glucosa minutos sin lectura"
+        unique_id: glucosa_s_minutos_sin_lectura
+        unit_of_measurement: "min"
+        state_class: measurement
+        value_template: "{{ value_json.minutos_desde_lectura }}"
+      - name: "Forzamiento S"
+        unique_id: glucosa_s_forzamiento
+        state_class: measurement
+        icon: mdi:sine-wave
+        value_template: "{{ value_json.S_1min }}"
+      - name: "Glucosa pronostico 15 min"
+        unique_id: glucosa_s_pron_15
+        unit_of_measurement: "mg/dL"
+        state_class: measurement
+        value_template: "{{ value_json.pronostico_15 }}"
+      - name: "Glucosa pronostico 30 min"
+        unique_id: glucosa_s_pron_30
+        unit_of_measurement: "mg/dL"
+        state_class: measurement
+        value_template: "{{ value_json.pronostico_30 }}"
+      - name: "Glucosa pronostico 60 min"
+        unique_id: glucosa_s_pron_60
+        unit_of_measurement: "mg/dL"
+        state_class: measurement
+        value_template: "{{ value_json.pronostico_60 }}"
+        json_attributes:
+          - s_futuro
+          - pronostico_60_s0
+      - name: "Pasos hoy"
+        unique_id: glucosa_s_pasos_hoy
+        unit_of_measurement: "pasos"
+        state_class: total_increasing
+        icon: mdi:walk
+        value_template: "{{ value_json.pasos_hoy }}"
+      - name: "Ultima caminata"
+        unique_id: glucosa_s_ultima_caminata
+        unit_of_measurement: "km"
+        icon: mdi:map-marker-path
+        value_template: >-
+          {{ value_json.ultima_caminata.distancia_km if value_json.ultima_caminata else 0 }}
+        json_attributes_path: "$.ultima_caminata"
+        json_attributes:
+          - id
+          - inicio
+          - minutos
+          - kmh
+          - pasos
+          - kcal
+          - dg_durante
+          - estado
+    binary_sensor:
+      - name: "Caminata en curso"
+        unique_id: glucosa_s_caminata_en_curso
+        icon: mdi:walk
+        value_template: "{{ value_json.caminata_en_curso }}"
+      - name: "Durmiendo (horario)"
+        unique_id: glucosa_s_dormido
+        icon: mdi:sleep
+        value_template: "{{ value_json.dormido }}"
+
+# Umbrales editables desde la interfaz de Home Assistant
+input_number:
+  glucosa_umbral_bajo:
+    name: Glucosa umbral bajo
+    min: 55
+    max: 100
+    step: 1
+    initial: 70
+    unit_of_measurement: "mg/dL"
+  glucosa_umbral_alto:
+    name: Glucosa umbral alto
+    min: 160
+    max: 350
+    step: 5
+    initial: 250
+    unit_of_measurement: "mg/dL"
+
+# Destino de las notificaciones: con la app Home Assistant instalada en el celular, cambiar
+# "notify.notify" por "notify.mobile_app_<nombre_del_celular>" (Herramientas para desarrolladores > Acciones).
+automation:
+  - id: glucosa_s_baja
+    alias: "Glucosa: baja"
+    mode: single
+    trigger:
+      - platform: template
+        value_template: >-
+          {{ states('sensor.glucosa') | float(999) < states('input_number.glucosa_umbral_bajo') | float(70) }}
+        for: "00:03:00"
+    action:
+      - service: notify.notify
+        data:
+          title: "Glucosa baja"
+          message: >-
+            {{ states('sensor.glucosa') | int }} mg/dL ({{ states('sensor.glucosa_tendencia') }}).
+  - id: glucosa_s_alta
+    alias: "Glucosa: alta"
+    mode: single
+    trigger:
+      - platform: template
+        value_template: >-
+          {{ states('sensor.glucosa') | float(0) > states('input_number.glucosa_umbral_alto') | float(250) }}
+        for: "00:15:00"
+    action:
+      - service: notify.notify
+        data:
+          title: "Glucosa alta"
+          message: >-
+            {{ states('sensor.glucosa') | int }} mg/dL ({{ states('sensor.glucosa_tendencia') }}) desde hace 15 min.
+  - id: glucosa_s_pronostico_bajo
+    alias: "Glucosa: el pronostico a 30 min baja del umbral"
+    mode: single
+    trigger:
+      - platform: template
+        value_template: >-
+          {{ states('sensor.glucosa_pronostico_30_min') | float(999) < states('input_number.glucosa_umbral_bajo') | float(70)
+             and states('sensor.glucosa') | float(0) >= states('input_number.glucosa_umbral_bajo') | float(70) }}
+        for: "00:03:00"
+    action:
+      - service: notify.notify
+        data:
+          title: "Pronostico: posible baja"
+          message: >-
+            Ahora {{ states('sensor.glucosa') | int }} mg/dL; el modelo experimental estima
+            {{ states('sensor.glucosa_pronostico_30_min') | int }} en 30 min. Verificar con el sensor.
+  - id: glucosa_s_sin_datos
+    alias: "Glucosa: sin lecturas"
+    mode: single
+    trigger:
+      - platform: numeric_state
+        entity_id: sensor.glucosa_minutos_sin_lectura
+        above: 20
+      - platform: state
+        entity_id: sensor.glucosa
+        to: "unavailable"
+        for: "00:20:00"
+    action:
+      - service: notify.notify
+        data:
+          title: "Glucosa: sin datos"
+          message: "Hace mas de 20 min que no llegan lecturas (sensor, LinkUp o la PC)."

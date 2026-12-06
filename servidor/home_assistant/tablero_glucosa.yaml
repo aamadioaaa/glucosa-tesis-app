@@ -1,0 +1,51 @@
+# Tarjetas para un panel de Home Assistant.
+# En HA: Panel > lapiz (editar) > Agregar tarjeta > "Manual" y pegar cada bloque,
+# o crear un panel nuevo y en "Editor de configuracion sin procesar" pegar todo.
+# Reemplazar IP_DE_LA_PC.
+title: Glucosa
+views:
+  - title: Glucosa
+    path: glucosa
+    cards:
+      - type: entities
+        title: Ahora
+        entities:
+          - sensor.glucosa
+          - sensor.glucosa_tendencia
+          - sensor.forzamiento_s
+          - sensor.glucosa_pronostico_30_min
+          - sensor.glucosa_pronostico_60_min
+          - sensor.pasos_hoy
+          - binary_sensor.caminata_en_curso
+      - type: history-graph
+        title: Glucosa y pronostico (24 h)
+        hours_to_show: 24
+        entities:
+          - sensor.glucosa
+          - sensor.glucosa_pronostico_30_min
+      - type: history-graph
+        title: Forzamiento S(t)
+        hours_to_show: 24
+        entities:
+          - sensor.forzamiento_s
+      - type: statistics-graph
+        title: Pasos por dia
+        chart_type: bar
+        period: day
+        days_to_show: 14
+        stat_types: [max]
+        entities:
+          - sensor.pasos_hoy
+      - type: iframe
+        title: Caminatas (mapa)
+        url: http://IP_DE_LA_PC:8766/caminatas?solo=1
+        aspect_ratio: 120%
+      - type: entities
+        title: Alertas
+        entities:
+          - input_number.glucosa_umbral_bajo
+          - input_number.glucosa_umbral_alto
+          - automation.glucosa_baja
+          - automation.glucosa_alta
+          - automation.glucosa_el_pronostico_a_30_min_baja_del_umbral
+          - automation.glucosa_sin_lecturas

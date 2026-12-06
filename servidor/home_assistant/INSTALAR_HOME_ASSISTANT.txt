@@ -1,0 +1,67 @@
+HOME ASSISTANT PARA GLUCOSA S(t) — GUIA
+=======================================
+
+Home Assistant (HA) corre en una maquina virtual en esta misma PC. La PC ya tiene que estar
+prendida para la captura, asi que no hace falta otro equipo. (Mas adelante se puede pasar a
+una Raspberry Pi o mini PC copiando una copia de seguridad.)
+
+Lo que Claude no puede hacer: descargar/ejecutar instaladores ni crear tu usuario de HA.
+Eso lo hacés vos; lo demas ya esta preparado en esta carpeta.
+
+1) INSTALAR VIRTUALBOX
+   - Bajalo de virtualbox.org (Windows hosts) e instalalo con las opciones por defecto.
+   - Si la maquina virtual no arranca: Panel de control > Activar o desactivar caracteristicas
+     de Windows > desactivar "Hyper-V" y "Plataforma de maquina virtual", reiniciar.
+
+2) CREAR LA MAQUINA VIRTUAL DE HOME ASSISTANT OS
+   - En home-assistant.io/installation/windows bajá la imagen "VirtualBox (.vdi)" y descomprimila
+     en una carpeta fija, por ejemplo C:\HAOS.
+   - VirtualBox > Nueva:
+       Nombre: Home Assistant · Tipo: Linux · Version: Other Linux (64-bit)
+       Memoria: 4096 MB · Procesadores: 2 · Habilitar EFI (en "Hardware" o "Sistema")
+       Disco: "Usar un archivo de disco existente" > elegir el .vdi
+   - Configuracion > Red > Adaptador 1: "Adaptador puente" (bridged), con la placa de red/wifi
+     que usa la PC. Asi HA queda en la red de casa y ve el puerto 8766 de la PC.
+   - Iniciar. Esperar unos minutos y abrir en el navegador: http://homeassistant.local:8123
+     (si no abre, la consola de la maquina virtual muestra la IP: http://<esa IP>:8123).
+   - Crear tu usuario (onboarding).
+
+3) ACTIVAR LOS PAQUETES Y COPIAR LA CONFIGURACION
+   - En HA: Configuracion > Complementos (Add-ons) > Tienda > instalar "File editor"
+     (o "Studio Code Server"). Iniciarlo y abrirlo.
+   - Editar /config/configuration.yaml y agregar al final:
+
+         homeassistant:
+           packages: !include_dir_named packages
+
+     (si ya existe una seccion "homeassistant:", agregar solo la linea "packages: ...").
+   - Crear la carpeta /config/packages y dentro el archivo glucosa_s.yaml con el contenido de
+     glucosa_s.yaml de esta carpeta.
+   - Reemplazar IP_DE_LA_PC por la IP de casa de la PC (la ventana "4 Servidor celular" la
+     muestra al iniciar; es la misma que usa la app del celular en casa).
+   - Herramientas para desarrolladores > YAML > "Comprobar configuracion" y despues "Reiniciar".
+
+4) PANEL
+   - Configuracion > Paneles > Agregar panel > "Nuevo panel desde cero" > abrirlo > lapiz >
+     menu ⋮ > "Editor de configuracion sin procesar" > pegar tablero_glucosa.yaml
+     (con IP_DE_LA_PC reemplazada) > Guardar.
+   - Muestra: glucosa, tendencia, S(t), pronostico +30/+60, pasos, historial, el mapa de las
+     caminatas y los umbrales de las alertas.
+
+5) ALERTAS EN EL CELULAR
+   - Instalar la app "Home Assistant" (Play Store) e iniciar sesion en tu HA.
+     Afuera de casa: usar la IP de Tailscale de la PC no sirve para HA (esta en la maquina
+     virtual); lo mas simple es instalar el complemento "Tailscale" dentro de HA.
+   - En HA: Herramientas para desarrolladores > Acciones > buscar "notify.mobile_app_..." y
+     copiar el nombre. En glucosa_s.yaml cambiar las 4 lineas "service: notify.notify" por ese
+     nombre. Reiniciar HA.
+   - Alertas incluidas: glucosa < umbral bajo 3 min, > umbral alto 15 min, pronostico a 30 min
+     por debajo del umbral bajo (estando arriba), y sin lecturas hace mas de 20 min.
+     Los umbrales se cambian desde el panel.
+
+IMPORTANTE
+   - El pronostico es de un modelo experimental. Las alertas de HA complementan, no reemplazan,
+     las alarmas de la app oficial de Libre.
+   - No abras el puerto 8123 ni el 8766 a internet; para afuera, Tailscale.
+   - El puerto 8766 tiene que seguir permitido en el firewall de Windows para la red privada
+     (ya lo esta si el celular conecta en casa).

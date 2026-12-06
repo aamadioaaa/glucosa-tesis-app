@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0e1116">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icono.svg">
+<title>Glucosa y comidas</title>
+<style>
+  :root{--bg:#0e1116;--p:#161b22;--p2:#1c232c;--l:#2a323d;--t:#e6edf3;--m:#8b98a8;
+        --g:#4cc2ff;--s:#ff6b6b;--ok:#3fd68a;--w:#ffb454;--b:#ff5d5d}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{margin:0;background:var(--bg);color:var(--t);font:16px/1.4 system-ui,"Segoe UI",Roboto,sans-serif;
+       padding:env(safe-area-inset-top) 0 calc(env(safe-area-inset-bottom) + 20px)}
+  .wrap{max-width:560px;margin:0 auto;padding:14px}
+  .hero{background:linear-gradient(160deg,#18263a,var(--p));border:1px solid var(--l);border-radius:20px;padding:16px 18px}
+  .hero .top{display:flex;align-items:baseline;gap:10px}
+  .g{font-size:58px;font-weight:700;line-height:1;font-variant-numeric:tabular-nums}
+  .u{color:var(--m)} .ar{font-size:38px;margin-left:auto}
+  .sub{color:var(--m);font-size:13px;margin-top:4px}
+  canvas{width:100%;height:80px;display:block;margin-top:10px}
+  .chips{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+  .chip{background:var(--p2);border:1px solid var(--l);border-radius:999px;padding:4px 10px;font-size:13px;color:var(--m)}
+  .btns{display:grid;grid-template-columns:2fr 1fr;gap:10px;margin:16px 0}
+  .btn{border:0;border-radius:16px;padding:18px 12px;font-size:17px;font-weight:600;color:#fff;cursor:pointer}
+  .btn.foto{background:linear-gradient(135deg,#ff6b6b,#ff9a5a)} .btn.man{background:var(--p2);border:1px solid var(--l)}
+  .btn.ok{background:var(--ok);color:#06210f;width:100%} .btn:disabled{opacity:.5}
+  .card{background:var(--p);border:1px solid var(--l);border-radius:18px;padding:14px;margin-bottom:14px}
+  h2{font-size:15px;margin:0 0 10px;color:var(--m);font-weight:600;text-transform:uppercase;letter-spacing:.6px}
+  img.prev{width:100%;border-radius:12px;display:block;margin-bottom:10px}
+  label{display:block;font-size:12.5px;color:var(--m);margin:8px 0 4px}
+  input,textarea,select{width:100%;background:var(--p2);color:var(--t);border:1px solid var(--l);border-radius:10px;
+        padding:11px;font:inherit;font-size:16px}
+  textarea{min-height:64px;resize:vertical}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .macro input{font-size:22px;font-weight:600;text-align:center}
+  .nota{background:#2a2412;border:1px solid #574818;color:#ffd98a;border-radius:10px;padding:9px 11px;font-size:13px;margin:8px 0}
+  .spin{display:flex;align-items:center;gap:10px;color:var(--m);padding:10px 0}
+  .spin i{width:18px;height:18px;border-radius:50%;border:3px solid var(--l);border-top-color:var(--g);animation:r 1s linear infinite}
+  @keyframes r{to{transform:rotate(360deg)}}
+  .item{display:flex;gap:10px;padding:10px 0;border-bottom:1px solid rgba(255,255,255,.05)}
+  .item img{width:54px;height:54px;object-fit:cover;border-radius:10px;background:var(--p2)}
+  .item .d{flex:1;font-size:14px} .item .h{color:var(--m);font-size:12px}
+  .hid{display:none}
+  .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ok);color:#06210f;
+         padding:10px 16px;border-radius:12px;font-weight:600;opacity:0;transition:.3s}
+  .toast.on{opacity:1}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <section class="hero">
+    <div class="top"><span class="g" id="g">–</span><span class="u">mg/dL</span><span class="ar" id="ar"></span></div>
+    <div class="sub" id="gsub">conectando con la PC…</div>
+    <canvas id="spark"></canvas>
+    <div class="chips"><span class="chip" id="sS">S(t) –</span><span class="chip" id="sEv">sin eventos</span></div>
+  </section>
+
+  <div class="btns">
+    <button class="btn foto" id="bFoto">📷 Foto de la comida</button>
+    <button class="btn man" id="bMan">✍️ Sin foto</button>
+  </div>
+  <input type="file" id="file" accept="image/*" capture="environment" class="hid">
+
+  <section class="card hid" id="form">
+    <h2>Nueva comida</h2>
+    <img class="prev hid" id="prev">
+    <div class="spin hid" id="spin"><i></i>Estimando nutrientes…</div>
+    <div class="nota hid" id="aviso"></div>
+    <label>Descripción</label>
+    <textarea id="desc" placeholder="Ej.: milanesa con puré, 1 vaso de agua"></textarea>
+    <div class="grid macro">
+      <div><label>Carbohidratos (g)</label><input id="carb" type="number" inputmode="decimal"></div>
+      <div><label>Proteínas (g)</label><input id="prot" type="number" inputmode="decimal"></div>
+      <div><label>Grasas (g)</label><input id="gras" type="number" inputmode="decimal"></div>
+      <div><label>Fibra (g)</label><input id="fib" type="number" inputmode="decimal"></div>
+    </div>
+    <div class="grid">
+      <div><label>Calorías (kcal)</label><input id="kcal" type="number" inputmode="decimal"></div>
+      <div><label>¿Cuánto comiste?</label>
+        <select id="por"><option value="1">Todo</option><option value="0.75">3/4</option>
+          <option value="0.5">La mitad</option><option value="0.25">1/4</option></select></div>
+    </div>
+    <label>Hora de la comida</label><input id="hora" type="datetime-local">
+    <label>Notas (aceite, postre, bebida, actividad…)</label><input id="notas">
+    <div style="height:12px"></div>
+    <button class="btn ok" id="bGuardar">Guardar comida</button>
+  </section>
+
+  <section class="card">
+    <h2>Predicción</h2>
+    <div class="sub">Va a aparecer acá la curva esperada antes de comer, cuando el modelo esté entrenado (etapa 1).</div>
+  </section>
+
+  <section class="card"><h2>Últimas comidas</h2><div id="lista"><div class="sub">Todavía no registraste comidas.</div></div></section>
+</div>
+<div class="toast" id="toast">Guardada ✔</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const FL = {"1":"↓","2":"↘","3":"→","4":"↗","5":"↑"};
+let foto = "", est = {};
+const hhmm = s => new Date(s).toLocaleTimeString("es-AR",{hour:"2-digit",minute:"2-digit"});
+function localNow(){ const d=new Date(); d.setMinutes(d.getMinutes()-d.getTimezoneOffset()); return d.toISOString().slice(0,16); }
+
+async function refrescar(){
+  try{
+    const e = await (await fetch("/api/estado",{cache:"no-store"})).json();
+    if(e.glucosa){
+      const g=+e.glucosa; $("g").textContent=Math.round(g);
+      $("g").style.color = g<70||g>250 ? "var(--b)" : g>180 ? "var(--w)" : "var(--t)";
+      $("ar").textContent = FL[e.tendencia]||"";
+      const min = Math.round((Date.now()-Date.parse(e.hora))/60000);
+      $("gsub").textContent = `${hhmm(e.hora)} · hace ${min} min`;
+    }
+    if(e.S!=null) $("sS").textContent = "S(t) " + (+e.S>=0?"+":"") + (+e.S).toFixed(3);
+    const ing = (e.eventos||[]).filter(v=>v.tipo==="ingesta");
+    $("sEv").textContent = ing.length ? `🍔 ${ing.length} ingesta(s) detectada(s)` : "sin ingestas detectadas";
+    dibujar(e.ultimas||[]);
+    lista(e.comidas||[]);
+  }catch(err){ $("gsub").textContent="sin conexión con la PC (¿mismo wifi? ¿app_comidas abierta?)"; }
+}
+function dibujar(pts){
+  const c=$("spark"), r=devicePixelRatio||1; c.width=c.clientWidth*r; c.height=80*r;
+  const x=c.getContext("2d"); x.scale(r,r); const W=c.clientWidth,H=80; if(pts.length<2) return;
+  const v=pts.map(p=>+p.g), lo=Math.min(60,...v)-5, hi=Math.max(200,...v)+5;
+  const Y=g=>H-(g-lo)/(hi-lo)*H, X=i=>i/(pts.length-1)*W;
+  x.fillStyle="rgba(63,214,138,.10)"; x.fillRect(0,Y(180),W,Y(70)-Y(180));
+  x.beginPath(); v.forEach((g,i)=>i?x.lineTo(X(i),Y(g)):x.moveTo(X(i),Y(g)));
+  x.strokeStyle="#4cc2ff"; x.lineWidth=2.5; x.stroke();
+  x.fillStyle="#4cc2ff"; x.beginPath(); x.arc(X(v.length-1),Y(v[v.length-1]),4,0,7); x.fill();
+}
+function lista(cs){
+  if(!cs.length) return;
+  $("lista").innerHTML = cs.map(c=>`<div class="item">${c.foto?`<img src="/fotos/${c.foto}">`:`<img>`}
+    <div class="d">${c.descripcion||"(sin descripción)"}<div class="h">${hhmm(c.hora_comida_utc)} · HC ${c.carbohidratos_g||"–"} g · P ${c.proteinas_g||"–"} g · G ${c.grasas_g||"–"} g · ${c.fuente}</div></div></div>`).join("");
+}
+function abrirForm(){
+  $("form").classList.remove("hid"); $("hora").value = localNow();
+  for(const k of ["desc","carb","prot","gras","fib","kcal","notas"]) $(k).value="";
+  $("por").value="1"; $("aviso").classList.add("hid"); $("prev").classList.add("hid");
+  foto=""; est={}; $("form").scrollIntoView({behavior:"smooth"});
+}
+function achicar(file){
+  return new Promise(res=>{
+    const img=new Image(); img.onload=()=>{
+      const k=Math.min(1,1280/Math.max(img.width,img.height)), c=document.createElement("canvas");
+      c.width=img.width*k; c.height=img.height*k; c.getContext("2d").drawImage(img,0,0,c.width,c.height);
+      res(c.toDataURL("image/jpeg",0.85)); };
+    img.src=URL.createObjectURL(file);
+  });
+}
+$("bFoto").onclick=()=>$("file").click();
+$("bMan").onclick=abrirForm;
+$("file").onchange=async e=>{
+  const f=e.target.files[0]; if(!f) return; abrirForm();
+  const url=await achicar(f); $("prev").src=url; $("prev").classList.remove("hid");
+  $("spin").classList.remove("hid"); $("bGuardar").disabled=true;
+  try{
+    const r=await (await fetch("/api/foto",{method:"POST",headers:{"Content-Type":"application/json"},
+                     body:JSON.stringify({imagen:url})})).json();
+    foto=r.foto||""; est=r;
+    if(r.error) throw new Error(r.error);
+    if(r.fuente==="claude" || r.fuente==="nutriconsistnet"){
+      $("desc").value=r.descripcion||""; $("carb").value=r.carbohidratos_g??""; $("prot").value=r.proteinas_g??"";
+      $("gras").value=r.grasas_g??""; $("fib").value=r.fibra_g??""; $("kcal").value=r.calorias_kcal??"";
+      $("aviso").innerHTML=`Estimación automática (${r.fuente}). Revisá y corregí.<br>${r.supuestos||""}`;
+    } else {
+      $("aviso").textContent="Foto guardada. Sin estimación automática configurada: cargá los valores a mano.";
+    }
+    $("aviso").classList.remove("hid");
+  }catch(err){ $("aviso").textContent="No se pudo estimar: "+err.message+". Cargá los valores a mano."; $("aviso").classList.remove("hid"); }
+  $("spin").classList.add("hid"); $("bGuardar").disabled=false; e.target.value="";
+};
+$("bGuardar").onclick=async()=>{
+  const p=+$("por").value, n=id=>$(id).value===""?"":(+$(id).value*p).toFixed(1);
+  const d={hora_comida_utc:new Date($("hora").value).toISOString(), descripcion:$("desc").value,
+    carbohidratos_g:n("carb"), proteinas_g:n("prot"), grasas_g:n("gras"), fibra_g:n("fib"), calorias_kcal:n("kcal"),
+    porcion:p, foto, fuente: (est.fuente==="claude"||est.fuente==="nutriconsistnet") ? est.fuente+"+revisada" : "manual",
+    estimacion_original: (est.fuente==="claude"||est.fuente==="nutriconsistnet") ? JSON.stringify(est) : "", notas:$("notas").value};
+  $("bGuardar").disabled=true;
+  const r=await fetch("/api/comida",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(d)});
+  $("bGuardar").disabled=false;
+  if(r.ok){ $("form").classList.add("hid"); $("toast").classList.add("on"); setTimeout(()=>$("toast").classList.remove("on"),1800); refrescar(); }
+};
+refrescar(); setInterval(refrescar, 30000);
+</script>
+</body>
+</html>

@@ -1,0 +1,19 @@
+train_means = [251.68096923828125, 216.30270385742188, 12.600178718566895, 18.941679000854492, 17.887340545654297]
+backbone.conv1.weight	(64, 3, 7, 7)	
+backbone.bn1.weight	(64,)	
+backbone.bn1.bias	(64,)	
+backbone.bn1.running_mean	(64,)	
+backbone.bn1.running_var	(64,)	
+backbone.bn1.num_batches_tracked	()	[681318]
+backbone.layer1.0.conv1.weight	(64, 64, 1, 1)	
+backbone.layer2.0.conv1.weight	(128, 256, 1, 1)	
+backbone.layer3.0.conv1.weight	(256, 512, 1, 1)	
+backbone.layer4.0.conv1.weight	(512, 1024, 1, 1)	
+trunk.0.weight	(512, 2048)	
+trunk.0.bias	(512,)	
+mass_head.weight	(1, 512)	
+mass_head.bias	(1,)	[216.5345001220703]
+density_head.weight	(4, 512)	
+density_head.bias	(4,)	[0.7507756948471069, -2.416729211807251, -2.7745001316070557, -2.3643789291381836]
+
+TOTAL tensores: 324

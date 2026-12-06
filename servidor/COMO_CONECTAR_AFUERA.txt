@@ -1,0 +1,35 @@
+COMO USAR LA APP FUERA DE CASA (Tailscale)
+==========================================
+
+Tailscale crea una red privada entre tu PC y tu celular, cifrada, sin abrir
+puertos del router a internet. Es gratis para uso personal.
+
+1) EN LA PC
+   - Entrá a https://tailscale.com/download/windows, bajá el instalador e instalalo.
+   - Al terminar, iniciá sesión (por ejemplo con tu cuenta de Google).
+   - En el icono de Tailscale (al lado del reloj de Windows) vas a ver la
+     dirección de la PC: empieza con 100. (por ejemplo 100.101.102.103).
+
+2) EN EL CELULAR
+   - Instalá "Tailscale" desde Play Store.
+   - Iniciá sesión con LA MISMA cuenta que en la PC y activá la conexión.
+
+3) EN LA APP "Glucosa S(t)" (pestaña PC)
+   - "En casa (wifi)": la dirección 192.168.x.x:8766 de siempre.
+   - "Fuera de casa (Tailscale)": http://100.x.x.x:8766 (la de la PC del paso 1).
+   - Tocá "Guardar y probar". La app prueba primero la que anduvo la última vez
+     y, si no responde, la otra; abajo dice por cuál se conectó.
+
+   Al reiniciar iniciar_todo.bat, la ventana "4 Servidor celular" también
+   muestra la dirección de Tailscale.
+
+4) SI NO CONECTA DESDE AFUERA
+   - La PC tiene que estar prendida, sin suspenderse, con iniciar_todo.bat abierto
+     y con Tailscale conectado (en la PC y en el celular).
+   - Firewall de Windows: si al abrir el servidor pregunta, permití Python en
+     redes privadas Y públicas (Tailscale a veces figura como red pública).
+   - Para que la PC no se suspenda: Configuración > Sistema > Inicio/apagado y
+     batería > "Suspender" = Nunca (al menos con el cargador conectado).
+
+Importante: no publiques el puerto 8766 en el router ni uses servicios que lo
+expongan a internet: ahí están tus datos de salud.

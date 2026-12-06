@@ -1,0 +1,13 @@
+{
+  "dormir": "00:00",
+  "despertar": "06:00",
+  "usar_finde": false,
+  "dormir_finde": "01:00",
+  "despertar_finde": "08:00",
+  "peso_kg": null,
+  "altura_cm": null,
+  "edad": null,
+  "sexo": "",
+  "ejercicio_habitual": [],
+  "detector_horario_personal": true
+}

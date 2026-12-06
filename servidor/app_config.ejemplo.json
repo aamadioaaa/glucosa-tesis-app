@@ -1,0 +1,5 @@
+{
+  "estimador": "nutriconsistnet",
+  "anthropic_api_key": "",
+  "modelo": "claude-sonnet-5-5"
+}
