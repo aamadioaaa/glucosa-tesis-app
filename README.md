@@ -68,7 +68,7 @@ Abrir `android/GlucosaS` con Android Studio (AGP 9, Kotlin 2.0, minSdk 26) y eje
 
 ## Home Assistant
 Dos formas:
-- **Envío desde la PC (cualquier instalación, también Home Assistant Container):** copiar `servidor/ha_config.ejemplo.json` como `ha_config.json`, poner la dirección de HA y un token de larga duración (HA → tu perfil → Seguridad). `iniciar_todo.bat` abre entonces `enviar_home_assistant.py`, que publica las entidades cada minuto por la API REST. No hay que tocar YAML en HA.
+- **Envío desde la PC (cualquier instalación, también Home Assistant Container):** copiar `servidor/ha_config.ejemplo.json` como `ha_config.json`, o ejecutar `configurar_home_assistant.bat`, que pide la dirección y el token de larga duración (HA → tu perfil → Seguridad), prueba la conexión y lo guarda. `iniciar_todo.bat` abre entonces `enviar_home_assistant.py`, que publica las entidades cada minuto por la API REST. No hay que tocar YAML en HA.
 - **Paquete YAML (HA OS / Supervised):** ver `servidor/home_assistant/INSTALAR_HOME_ASSISTANT.txt`. El paquete `glucosa_s.yaml` lee `/api/ha` cada minuto y crea sensores de glucosa, tendencia, S(t), pronóstico +15/+30/+60, pasos y caminatas, con alertas de glucosa baja, alta, pronóstico bajo y falta de lecturas.
 
 ## Privacidad
