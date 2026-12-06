@@ -55,6 +55,8 @@ def entidades(d):
         ("sensor.glucosa_pronostico_60_min", d.get("pronostico_60"),
          med("mg/dL", "mdi:crystal-ball", "Glucosa pronostico 60 min",
              s_futuro=d.get("s_futuro"), pronostico_60_s0=d.get("pronostico_60_s0"))),
+        ("sensor.glucosa_pronostico_2_h", d.get("pronostico_120"),
+         med("mg/dL", "mdi:crystal-ball", "Glucosa pronostico 2 h", pronostico_120_s0=d.get("pronostico_120_s0"))),
         ("sensor.pasos_hoy", d.get("pasos_hoy"),
          {"unit_of_measurement": "pasos", "state_class": "total_increasing", "icon": "mdi:walk",
           "friendly_name": "Pasos hoy"}),

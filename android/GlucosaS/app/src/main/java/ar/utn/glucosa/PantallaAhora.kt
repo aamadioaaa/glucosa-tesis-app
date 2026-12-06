@@ -139,10 +139,13 @@ fun PantallaAhora() {
                     marcas = d.comidas.map { Marca(it.t, "🍽️", it.hc?.let { h -> "${h.toInt()} g HC" } ?: "", NARANJA) },
                     xMin = x0, rangoVerde = 70.0 to 180.0, alto = 240.dp,
                 )
-                Leyenda(listOf(AZUL to "glucosa", VERDE to "modelo 15′", Color(0xDDFFFFFF) to "modelo +60′ (S pronosticada)", Color(0xAACCCCCC) to "pronóstico (S=0)"))
+                Leyenda(listOf(AZUL to "glucosa", VERDE to "modelo 15′", Color(0xDDFFFFFF) to "modelo +2 h (S pronosticada)", Color(0xAACCCCCC) to "pronóstico (S=0)"))
                 d.pronostico.getOrNull(29)?.let { p30 ->
-                    val p60 = d.pronostico.last()
-                    Text("Modelo +30′ ≈ ${p30.g.toInt()} · +60′ ≈ ${p60.g.toInt()} mg/dL (sin decidir dosis con esto)", color = MUDO, fontSize = 12.sp)
+                    val p60 = d.pronostico.getOrNull(59) ?: d.pronostico.last()
+                    val p120 = d.pronostico.last()
+                    val h = (d.pronostico.size + 30) / 60
+                    Text("Modelo +30′ ≈ ${p30.g.toInt()} · +1 h ≈ ${p60.g.toInt()} · +$h h ≈ ${p120.g.toInt()} mg/dL " +
+                            "(sin decidir dosis con esto)", color = MUDO, fontSize = 12.sp)
                 }
             }
             Tarjeta("Forzamiento metabólico S(t) · 1 min") {
@@ -185,7 +188,7 @@ fun PantallaAhora() {
                         Param("ρ", p.num("rho")?.let { "%.2f".format(it) })
                         Param("RMSE", p.num("rmse_1min")?.let { "%.0f".format(it) })
                     }
-                    val errs = listOf(15, 30, 60).mapNotNull { h ->
+                    val errs = listOf(15, 30, 60, 120).mapNotNull { h ->
                         p.num("mae_${h}min")?.let { v ->
                             val r = p.num("mae_${h}min_red"); val z = p.num("mae_${h}min_s0")
                             "+$h′: ${v.toInt()}" + if (r != null && z != null) " (red ${r.toInt()} / S=0 ${z.toInt()})" else ""

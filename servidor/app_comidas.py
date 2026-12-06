@@ -176,6 +176,7 @@ def para_home_assistant():
         "S_1min": num(l1[-1].get("S")) if l1 else None,
         "pronostico_15": pron(15), "pronostico_30": pron(30), "pronostico_60": pron(60),
         "pronostico_60_s0": pron(60, "p50_s0"),
+        "pronostico_120": pron(120), "pronostico_120_s0": pron(120, "p50_s0"),
         "s_futuro": pro[0].get("s_futuro") if pro else None,
         "pasos_hoy": res.get("pasos_hoy"), "dormido": res.get("dormido_ahora"),
         "caminata_en_curso": viva is not None,

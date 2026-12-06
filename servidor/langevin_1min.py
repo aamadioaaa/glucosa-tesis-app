@@ -45,7 +45,8 @@ N_MAX = 3 * 1440                         # hasta 3 dias de historia a 1 min
 N_MIN = 120                              # 2 h minimo para calibrar
 HUECO_MAX = 10                           # min: huecos mas largos cortan la serie
 N_ENSAYOS = 300
-HORIZONTE = 60
+HORIZONTE = 120                          # min de pronostico (2 h)
+FUT_RED = 60                             # min de S futura que estima la red
 N_ENS = 100
 R_GLU = os.path.join(AQUI, "linkup_actual.csv")
 R_ACT = os.path.join(AQUI, "langevin1_actual.csv")
@@ -56,7 +57,7 @@ R_SRED = os.path.join(AQUI, "s_red.csv")
 
 
 def s_red(ultimo):
-    """Estimacion de la red (red_S.py) alineada al ultimo minuto: (borde[-74..0], futuro[1..60]) o None."""
+    """Estimacion de la red (red_S.py) alineada al ultimo minuto: (borde[-74..0], futuro[1..HORIZONTE]) o None."""
     try:
         d = pd.read_csv(R_SRED, parse_dates=["utc"])
         m = ((d["utc"] - ultimo).dt.total_seconds() / 60).round().astype(int).to_numpy()
@@ -64,8 +65,10 @@ def s_red(ultimo):
             return None                                   # estimacion vieja: no se usa
         v = d["s_hat"].to_numpy()
         borde = np.interp(np.arange(-74, 1), m, v)
-        futuro = np.interp(np.arange(1, HORIZONTE + 1), m, v)
-        return borde, futuro
+        futuro = np.interp(np.arange(1, FUT_RED + 1), m, v)
+        # mas alla de lo que estima la red, S relaja a 0 con la misma constante que la extrapolacion
+        resto = futuro[-1] * np.exp(-np.arange(1, HORIZONTE - FUT_RED + 1) / TAU_S)
+        return borde, np.concatenate([futuro, resto])
     except Exception:
         return None
 
@@ -318,7 +321,7 @@ TAU_S = 30.0                             # min: decaimiento de S extrapolada sin
 
 
 def s_pronosticada(s_mod, red):
-    """S de la proxima hora: la de la red si esta entrenada; si no, el ultimo valor
+    """S de las proximas 2 h: la de la red si esta entrenada; si no, el ultimo valor
     de S (ya suavizada) relajando a 0 con constante TAU_S."""
     if red is not None:
         return np.asarray(red[1], float), "red"
@@ -367,7 +370,7 @@ def evaluar_log(serie):
     log.to_csv(R_LOG, index=False)
     ok = log.dropna(subset=["real"])
     out = {}
-    for h in (15, 30, 60):
+    for h in (15, 30, 60, 120):
         for fuente, suf in (("sim_s0", "_s0"), ("sim", "_red")):
             q = ok[(ok.horizonte_min == h) & (ok.s_futuro == fuente)]
             q = q.drop_duplicates(["hecho_utc", "horizonte_min"])
@@ -427,7 +430,7 @@ def ciclo(estado):
     for nombre, m_ in (("sim", p50), ("sim_s0", g0)):
         regs += [{"hecho_utc": serie.index[-1], "horizonte_min": h, "objetivo_utc": fut[h - 1],
                   "p10": round(m_[h - 1], 1), "p50": round(m_[h - 1], 1), "p90": round(m_[h - 1], 1), "real": np.nan,
-                  "s_futuro": nombre} for h in (15, 30, 60)]
+                  "s_futuro": nombre} for h in (15, 30, 60, 120)]
     pd.DataFrame(regs).to_csv(R_LOG, mode="a", header=not os.path.isfile(R_LOG), index=False)
     estado["ultimo_pro"] = p50                # completa la ultima caja de 15 min en el proximo ciclo
     estado["ultimo"] = serie.index[-1]
