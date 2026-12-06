@@ -67,7 +67,9 @@ y después iniciar todo **menos** `iniciar_linkup.bat` (si no, la captura reempl
 Abrir `android/GlucosaS` con Android Studio (AGP 9, Kotlin 2.0, minSdk 26) y ejecutar con el celular conectado por USB. En la pestaña **PC** se configura la dirección del servidor en casa (`http://192.168.x.x:8766`) y afuera por **Tailscale** (`http://100.x.x.x:8766`, ver `servidor/COMO_CONECTAR_AFUERA.txt`). Pestañas: Ahora, Comer, Caminar, Aprende, PC. Tamaño de texto ajustable (pestaña PC → Lectura).
 
 ## Home Assistant
-Ver `servidor/home_assistant/INSTALAR_HOME_ASSISTANT.txt`. El paquete `glucosa_s.yaml` lee `/api/ha` cada minuto y crea sensores de glucosa, tendencia, S(t), pronóstico +15/+30/+60, pasos y caminatas, con alertas de glucosa baja, alta, pronóstico bajo y falta de lecturas.
+Dos formas:
+- **Envío desde la PC (cualquier instalación, también Home Assistant Container):** copiar `servidor/ha_config.ejemplo.json` como `ha_config.json`, poner la dirección de HA y un token de larga duración (HA → tu perfil → Seguridad). `iniciar_todo.bat` abre entonces `enviar_home_assistant.py`, que publica las entidades cada minuto por la API REST. No hay que tocar YAML en HA.
+- **Paquete YAML (HA OS / Supervised):** ver `servidor/home_assistant/INSTALAR_HOME_ASSISTANT.txt`. El paquete `glucosa_s.yaml` lee `/api/ha` cada minuto y crea sensores de glucosa, tendencia, S(t), pronóstico +15/+30/+60, pasos y caminatas, con alertas de glucosa baja, alta, pronóstico bajo y falta de lecturas.
 
 ## Privacidad
 Todos los datos quedan en tu PC. El `.gitignore` excluye datos de glucosa, comidas, fotos, pasos, caminatas (GPS), perfil, credenciales y modelos. No expongas los puertos 8765/8766/8123 a internet: para acceder desde afuera usá Tailscale.
