@@ -41,6 +41,25 @@ import kotlinx.coroutines.delay
 
 val FLECHAS = mapOf("1" to "↓", "2" to "↘", "3" to "→", "4" to "↗", "5" to "↑")
 
+/** Tarjeta para graficos: casi sin margen lateral, para que el grafico use todo el ancho. */
+@Composable
+fun TarjetaGrafico(titulo: String, derecha: @Composable () -> Unit = {}, contenido: @Composable () -> Unit) {
+    Card(
+        Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp),
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = PANEL),
+    ) {
+        Column(Modifier.padding(start = 6.dp, end = 6.dp, top = 12.dp, bottom = 10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 8.dp)) {
+                Text(titulo, color = TEXTO, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                derecha()
+            }
+            Spacer(Modifier.height(6.dp))
+            contenido()
+        }
+    }
+}
+
 @Composable
 fun Tarjeta(titulo: String? = null, contenido: @Composable () -> Unit) {
     Card(
@@ -153,40 +172,47 @@ fun PantallaAhora() {
         }
         if (d != null) {
             val x0 = d.actual.minOfOrNull { it.t }
-            Tarjeta("Glucosa G(t) y modelo de Langevin") {
+            var verModelo by remember { mutableStateOf(false) }
+            TarjetaGrafico("Glucosa", derecha = {
+                FilterChip(selected = verModelo, onClick = { verModelo = !verModelo }, label = { Text("modelo") })
+            }) {
                 Grafico(
-                    series = listOf(
-                        Serie(d.actual, AZUL, 2.5f),
-                        Serie(d.historial.filter { x0 == null || it.t >= x0 }, AZUL, sinLinea = true),
-                        Serie(d.modelo.map { Punto(it.t, it.g) }, VERDE, 2f, punteada = true),
-                        Serie(d.pronostico0, MUDO.copy(alpha = 0.6f), 1.5f, punteada = true),
-                        Serie(d.pronostico.map { Punto(it.t, it.g) }, NEUTRO.copy(alpha = 0.85f), 2.2f, punteada = true),
+                    series = listOfNotNull(
+                        Serie(d.actual, AZUL, 3.5f),
+                        Serie(d.historial.filter { x0 == null || it.t >= x0 }, AZUL, 3.5f),
+                        if (verModelo) Serie(d.modelo.map { Punto(it.t, it.g) }, VERDE, 2f, punteada = true) else null,
+                        if (verModelo) Serie(d.pronostico0, MUDO.copy(alpha = 0.6f), 1.5f, punteada = true) else null,
+                        Serie(d.pronostico.map { Punto(it.t, it.g) }, NEUTRO.copy(alpha = 0.75f), 2.5f, punteada = true),
                     ),
-                    bandas = listOf(
+                    bandas = if (verModelo) listOf(
                         BandaSerie(d.modelo.map { it.t }, d.modelo.map { it.lo }, d.modelo.map { it.hi }, VERDE.copy(alpha = 0.16f)),
-                    ),
+                    ) else emptyList(),
                     xMax = d.pronostico.maxOfOrNull { it.t } ?: d.actual.maxOfOrNull { it.t },
                     franjas = franjasDe(d),
                     marcas = d.comidas.map { Marca(it.t, "🍽️", it.hc?.let { h -> "${h.toInt()} g HC" } ?: "", NARANJA) },
-                    xMin = x0, rangoVerde = 70.0 to 180.0, alto = 240.dp,
+                    xMin = x0, yMin = 40.0, rangoVerde = 70.0 to 180.0, alto = 380.dp,
+                    lineasH = listOf(70.0 to ROJO.copy(alpha = 0.7f), 180.0 to NARANJA.copy(alpha = 0.7f)),
                 )
-                Leyenda(listOf(AZUL to "glucosa", VERDE to "modelo 15′", NEUTRO.copy(alpha = 0.85f) to "modelo +2 h (S pronosticada)", MUDO.copy(alpha = 0.6f) to "pronóstico (S=0)"))
+                Leyenda(listOfNotNull(AZUL to "glucosa", NEUTRO.copy(alpha = 0.75f) to "pronóstico 2 h",
+                    if (verModelo) VERDE to "modelo 15′" else null, if (verModelo) MUDO.copy(alpha = 0.6f) to "con S=0" else null))
                 d.pronostico.getOrNull(29)?.let { p30 ->
                     val p60 = d.pronostico.getOrNull(59) ?: d.pronostico.last()
                     val p120 = d.pronostico.last()
                     val h = (d.pronostico.size + 30) / 60
-                    Text("Modelo +30′ ≈ ${p30.g.toInt()} · +1 h ≈ ${p60.g.toInt()} · +$h h ≈ ${p120.g.toInt()} mg/dL " +
-                            "(sin decidir dosis con esto)", color = MUDO, fontSize = 12.sp)
+                    Text("+30′ ≈ ${p30.g.toInt()} · +1 h ≈ ${p60.g.toInt()} · +$h h ≈ ${p120.g.toInt()} mg/dL",
+                        color = TEXTO, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 8.dp))
+                    Text("Pronóstico experimental: no decidir dosis con esto.", color = MUDO, fontSize = 12.sp,
+                        modifier = Modifier.padding(horizontal = 8.dp))
                 }
             }
-            Tarjeta("Forzamiento metabólico S(t) · 1 min") {
+            TarjetaGrafico("Forzamiento S(t)") {
                 val cian = if (Tema.claro.value) Color(0xFF00838F) else Color(0xFF4DD0E1)
                 var verTesis by remember { mutableStateOf(false) }
                 val ultimoC = d.sCons.lastOrNull()
                 val s1 = d.s1.filter { x0 == null || it.t >= x0 }
                 Grafico(
                     series = listOfNotNull(
-                        Serie(s1, ROJO, 1.8f),
+                        Serie(s1, ROJO, 3f),
                         Serie(d.sRed.map { Punto(it.t, it.g) }, cian, 2.5f),
                         Serie(d.sFut, cian, 2f, punteada = true),
                         if (verTesis) Serie(d.sCons, NARANJA, 1.6f, conPuntos = true) else null,
@@ -195,7 +221,7 @@ fun PantallaAhora() {
                     bandas = listOf(BandaSerie(d.sRed.map { it.t }, d.sRed.map { it.lo }, d.sRed.map { it.hi }, cian.copy(alpha = 0.18f))),
                     franjas = franjasDe(d), xMin = x0,
                     xMax = d.pronostico.maxOfOrNull { it.t } ?: d.actual.maxOfOrNull { it.t },
-                    lineasH = listOf(0.0 to TEXTO.copy(alpha = 0.35f)), alto = 200.dp,
+                    lineasH = listOf(0.0 to TEXTO.copy(alpha = 0.35f)), alto = 300.dp,
                 )
                 Leyenda(listOfNotNull(ROJO to "S(t) 1′", cian to "red / S pronosticada (punteada)",
                     if (verTesis) NARANJA to "tesis 15′" else null))
