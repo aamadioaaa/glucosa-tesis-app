@@ -68,7 +68,9 @@ object Api {
             var ultimo: Exception? = null
             for ((nombre, base) in lista) {
                 try {
-                    val r = conectar(base, ruta, cuerpo, if (lista.size > 1) 3000 else 6000, timeoutMs)
+                    // Tailscale por datos móviles puede tardar varios segundos en armar el túnel (relé DERP)
+                    val espera = if (nombre == "afuera") 12000 else if (lista.size > 1) 3000 else 6000
+                    val r = conectar(base, ruta, cuerpo, espera, timeoutMs)
                     prefs(ctx).edit().putString(CLAVE_ACTIVA, nombre).apply()
                     return@withContext r
                 } catch (e: ErrorServidor) {
