@@ -323,30 +323,25 @@ fun Medidor(g: Double?, tendencia: String?) {
 }
 
 
-/** Tiempo en rango como en la tesis (serie de 15 min): barra bajo / en rango / alto. */
+/** Tiempo en rango como en la tesis (serie de 15 min), compacto: una linea por periodo. */
 @Composable
 fun TarjetaTir(t: JSONObject) {
-    val periodos = listOf("hoy" to "Hoy", "24h" to "24 h", "7d" to "7 días").mapNotNull { (k, n) -> t.optJSONObject(k)?.let { n to it } }
+    val periodos = listOf("hoy" to "Hoy", "24h" to "24 h", "7d" to "7 d").mapNotNull { (k, n) -> t.optJSONObject(k)?.let { n to it } }
     if (periodos.isEmpty()) return
-    Tarjeta("Tiempo en rango 70–180") {
+    Tarjeta("En rango 70–180") {
         periodos.forEach { (n, m) ->
             val tbr = m.optDouble("TBR"); val tir = m.optDouble("TIR"); val tar = m.optDouble("TAR"); val t250 = m.optDouble("TAR250")
-            Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.padding(top = 6.dp)) {
-                Text(n, color = MUDO, fontSize = 15.sp, modifier = Modifier.width(64.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 2.dp)) {
+                Text(n, color = MUDO, fontSize = 13.sp, modifier = Modifier.width(40.dp))
+                Row(Modifier.weight(1f).height(10.dp).clip(RoundedCornerShape(5.dp))) {
+                    listOf(tbr to ROJO, tir to VERDE, (tar - t250).coerceAtLeast(0.0) to NARANJA, t250 to Color(0xFFE8443A))
+                        .filter { it.first > 0.05 }
+                        .forEach { (v, c) -> Box(Modifier.weight(v.toFloat()).fillMaxSize().background(c)) }
+                }
                 Text("${tir.toInt()} %", color = if (tir >= 70) VERDE else if (tir >= 50) NARANJA else ROJO,
-                    fontSize = 24.sp, fontWeight = FontWeight.Bold)
-                Text("  media ${m.optInt("media")} · CV ${m.optDouble("cv").toInt()} %", color = MUDO, fontSize = 13.sp,
-                    modifier = Modifier.padding(bottom = 3.dp))
+                    fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(56.dp),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.End)
             }
-            Row(Modifier.fillMaxWidth().height(16.dp).clip(RoundedCornerShape(8.dp))) {
-                listOf(tbr to ROJO, tir to VERDE, (tar - t250).coerceAtLeast(0.0) to NARANJA, t250 to Color(0xFFE8443A))
-                    .filter { it.first > 0.05 }
-                    .forEach { (v, c) -> Box(Modifier.weight(v.toFloat()).fillMaxSize().background(c)) }
-            }
-            Text("bajo 70: ${"%.0f".format(tbr)} % · sobre 180: ${"%.0f".format(tar)} % (sobre 250: ${"%.0f".format(t250)} %)",
-                color = MUDO, fontSize = 12.sp)
         }
-        Text("Objetivo habitual: más de 70 % en rango y menos de 4 % bajo 70.", color = MUDO, fontSize = 12.sp,
-            modifier = Modifier.padding(top = 6.dp))
     }
 }
