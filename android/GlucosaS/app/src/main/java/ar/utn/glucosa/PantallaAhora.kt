@@ -156,6 +156,8 @@ fun PantallaAhora() {
                     series = listOfNotNull(
                         Serie(d.actual, AZUL, 3.5f),
                         Serie(d.historial.filter { x0 == null || it.t >= x0 }, AZUL, 3.5f),
+                        // con "modelo": la señal de 15 min unida, para ver la distancia al modelo (también de 15 min)
+                        if (verModelo) Serie(d.historial.filter { x0 == null || it.t >= x0 }, TEXTO.copy(alpha = 0.85f), 1.8f, conPuntos = true) else null,
                         if (verModelo) Serie(d.modelo.map { Punto(it.t, it.g) }, VERDE, 2f, punteada = true) else null,
                         if (verModelo) Serie(d.pronostico0, MUDO.copy(alpha = 0.6f), 1.5f, punteada = true) else null,
                         Serie(d.pronostico.map { Punto(it.t, it.g) }, NEUTRO.copy(alpha = 0.75f), 2.5f, punteada = true),
