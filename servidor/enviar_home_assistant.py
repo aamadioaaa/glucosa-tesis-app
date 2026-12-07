@@ -9,18 +9,47 @@ Configuracion: copiar ha_config.ejemplo.json como ha_config.json y completar:
     "url":   direccion de Home Assistant, p. ej. http://192.168.0.51:8123
     "token": token de acceso de larga duracion (HA > tu perfil > Seguridad > Crear token)
 
-Lee los datos del servidor local (app_comidas.py, http://127.0.0.1:8766/api/ha), que tiene que
+Lee los datos del servidor local (app_comidas.py, puerto 8766, por la IP local o 127.0.0.1), que tiene que
 estar corriendo. Las entidades se llaman igual que en home_assistant/glucosa_s.yaml, asi el
 panel y las automatizaciones sirven con cualquiera de los dos metodos.
 Nota: las entidades creadas por la API no quedan en el registro de HA; despues de reiniciar HA
 reaparecen con el siguiente envio (1 min). El historial y las estadisticas se guardan igual.
 """
-import json, os, time, urllib.request
+import json, os, socket, time, urllib.error, urllib.request
 from datetime import datetime
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
 R_CFG = os.path.join(AQUI, "ha_config.json")
-LOCAL = "http://127.0.0.1:8766/api/ha"
+PUERTO_LOCAL = 8766
+
+
+def _ip_lan():
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.connect(("8.8.8.8", 80))
+        return s.getsockname()[0]
+    except OSError:
+        return None
+    finally:
+        s.close()
+
+
+def leer_local():
+    """Pide /api/ha a nuestro servidor. Prueba la IP de la red local y 127.0.0.1, y solo acepta
+    una respuesta que sea realmente la nuestra (otro programa puede ocupar el puerto en 127.0.0.1)."""
+    errores = []
+    for host in [h for h in (_ip_lan(), "127.0.0.1") if h]:
+        url = f"http://{host}:{PUERTO_LOCAL}/api/ha"
+        try:
+            d = json.load(urllib.request.urlopen(url, timeout=20))
+            if isinstance(d, dict) and "glucosa" in d:
+                return d
+            errores.append(f"{host}: respuesta que no es del servidor de glucosa")
+        except urllib.error.HTTPError as e:
+            errores.append(f"{host}: {e.code} (otro programa en el puerto {PUERTO_LOCAL}?)")
+        except Exception as e:
+            errores.append(f"{host}: {e}")
+    raise RuntimeError("servidor local no responde: " + "; ".join(errores))
 INTERVALO = 60
 
 
@@ -95,7 +124,7 @@ def main():
     print(f"Enviando a Home Assistant ({c['url']}) cada {INTERVALO} s. Cerrar la ventana para detener.")
     while True:
         try:
-            d = json.load(urllib.request.urlopen(LOCAL, timeout=20))
+            d = leer_local()
             ok = sum(publicar(c, *e) in (200, 201) for e in entidades(d))
             print(f"[{datetime.now():%H:%M}] glucosa {d.get('glucosa')} mg/dL ({d.get('tendencia_texto')}), "
                   f"+30' {d.get('pronostico_30')}  -> {ok} entidades actualizadas")

@@ -397,4 +397,10 @@ if __name__ == "__main__":
     print("Si Windows pregunta por el firewall, permiti el acceso en redes PRIVADAS.")
     os.makedirs(os.path.join(AQUI, "modelos"), exist_ok=True)
     threading.Thread(target=ciclo_aprendizaje, daemon=True).start()
+    try:  # aviso si otro programa ya ocupa el puerto (en Windows pueden compartirlo y se mezclan)
+        with socket.create_connection(("127.0.0.1", PUERTO), timeout=1):
+            print(f"ATENCION: otro programa ya usa el puerto {PUERTO} en esta PC. "
+                  f"Las pedidas locales (Home Assistant) pueden llegarle a ese programa.")
+    except OSError:
+        pass
     ThreadingHTTPServer(("0.0.0.0", PUERTO), H).serve_forever()
