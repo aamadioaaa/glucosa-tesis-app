@@ -108,7 +108,12 @@ fun App() {
                         selected = pestana == i, onClick = { pestana = i },
                         icon = { androidx.compose.material3.Icon(androidx.compose.ui.res.painterResource(ico), txt,
                             Modifier.size(26.dp)) },
-                        label = { Text(txt) },
+                        label = {
+                            // tamaño fijo en dp: no crece con la escala de lectura, así no se corta
+                            val fs = with(androidx.compose.ui.platform.LocalDensity.current) { 12.dp.toSp() }
+                            Text(txt, fontSize = fs, maxLines = 1, softWrap = false,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Visible)
+                        },
                         colors = NavigationBarItemDefaults.colors(indicatorColor = AZUL.copy(alpha = 0.15f),
                             selectedIconColor = AZUL, unselectedIconColor = MUDO,
                             selectedTextColor = AZUL, unselectedTextColor = MUDO),
