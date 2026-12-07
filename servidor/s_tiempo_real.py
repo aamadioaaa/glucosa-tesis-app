@@ -71,17 +71,31 @@ def eventos(g, s, n):
                       "Q": round(v.Q, 3), "delta_g_max": round(v.delta_g_max, 1),
                       "I_G": round(v.I_G, 3), "I_S": round(v.I_S, 3), "W_max": round(v.W_max, 3),
                       "estado": "confirmada" if v.fin <= limite else "en curso"})
+    alba, origen = [], "tesis 03-08"
     try:
-        alba = detector.detectar_alba(g.to_numpy(), s, desfase=desfase)
+        import actividad
+        if actividad.perfil().get("detector_horario_personal", True):
+            # ventana adaptativa: nadir nocturno -> maximo antes del desayuno (alba_adaptativa.py)
+            import alba_adaptativa
+            dormir, despertar = actividad.horario_sueno()
+            comidas = pd.read_csv(os.path.join(AQUI, "comidas.csv"))["hora_comida_utc"].dropna().tolist() \
+                if os.path.isfile(os.path.join(AQUI, "comidas.csv")) else []
+            ingestas = [f["inicio_utc"] for f in filas if f["tipo"] == "ingesta"]
+            alba, origen = alba_adaptativa.detectar(g, s, dormir, despertar, comidas, ingestas), "adaptativa"
     except Exception:
         alba = []
+    if not alba:
+        try:
+            alba, origen = detector.detectar_alba(g.to_numpy(), s, desfase=desfase), "tesis 03-08"
+        except Exception:
+            alba = []
     for v in alba:
         if v.categoria in ("fuerte", "moderada", "posible") and v.compatible:
             filas.append({"tipo": "alba", "inicio_utc": g.index[v.inicio].isoformat(),
                           "fin_utc": g.index[v.fin].isoformat(), "categoria": v.categoria,
                           "Q": "", "delta_g_max": round(v.delta_g, 1), "I_G": round(v.I_G, 3),
                           "I_S": round(v.I_S, 3), "W_max": round(v.W_media, 3),
-                          "estado": "confirmada" if v.fin <= limite else "en curso"})
+                          "estado": "confirmada" if v.fin <= limite else "en curso", "ventana": origen})
     ev = pd.DataFrame(filas)
     ev.to_csv(R_EV_ACT, index=False)
     # registro: primera vez que cada evento aparece confirmado
