@@ -26,7 +26,7 @@ PUERTO = 8766
 CAMPOS = ["id", "hora_comida_utc", "registrada_utc", "descripcion", "carbohidratos_g",
           "proteinas_g", "grasas_g", "fibra_g", "calorias_kcal", "porcion", "foto",
           "fuente", "estimacion_original", "notas", "prediccion"]
-import actividad, aprendizaje, caminatas, metricas, nutri_texto, visualizador
+import actividad, aprendizaje, caminatas, metricas, nfc_libre, nutri_texto, visualizador
 os.makedirs(FOTOS, exist_ok=True)
 
 
@@ -355,6 +355,8 @@ class H(BaseHTTPRequestHandler):
                 return self.responder(actividad.registrar_ejercicio(datos))
             if self.path == "/api/caminata":
                 return self.responder(caminatas.guardar(datos))
+            if self.path == "/api/nfc":
+                return self.responder(nfc_libre.procesar(datos))
             if self.path == "/api/pasos":
                 return self.responder({"guardados": actividad.registrar_pasos(datos.get("muestras", []))})
             if self.path == "/api/texto":

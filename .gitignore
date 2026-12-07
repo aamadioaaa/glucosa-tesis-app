@@ -6,6 +6,7 @@ servidor/app_config.json
 servidor/perfil.json
 servidor/comidas_fotos/
 servidor/caminatas/
+servidor/nfc/
 servidor/_to_delete/
 servidor/modelos/*
 !servidor/modelos/.gitkeep

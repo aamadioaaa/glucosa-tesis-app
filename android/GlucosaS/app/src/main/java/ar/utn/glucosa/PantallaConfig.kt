@@ -190,6 +190,7 @@ fun PantallaConfig() {
         }
 
         TarjetaAlertas()
+        TarjetaNfc()
 
         if (cargado) {
             Tarjeta("😴 Horario de sueño") {

@@ -94,6 +94,7 @@ object Api {
     suspend fun ejercicio(ctx: Context, e: JSONObject): JSONObject = JSONObject(pedir(ctx, "/api/ejercicio", e))
     suspend fun estadoHa(ctx: Context): String = pedir(ctx, "/api/ha", null, 15000)
     suspend fun caminata(ctx: Context, c: JSONObject): JSONObject = JSONObject(pedir(ctx, "/api/caminata", c, 60000))
+    suspend fun nfc(ctx: Context, d: JSONObject): JSONObject = JSONObject(pedir(ctx, "/api/nfc", d, 60000))
 
     /** Direccion de la PC que respondio la ultima vez (para abrir paginas en el WebView). */
     fun baseActiva(ctx: Context): String = if (activo(ctx) == "afuera") servidorRemoto(ctx) else servidor(ctx)
