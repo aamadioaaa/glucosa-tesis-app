@@ -72,11 +72,17 @@ fun Grafico(
     if (yMax == null) y1 += margen
 
     Canvas(modifier.fillMaxWidth().height(alto)) {
-        val izq = 14.sp.toPx() * 3.6f; val der = 8.dp.toPx(); val arr = 8.dp.toPx(); val abj = 13.sp.toPx() * 2f
+        val texto = Paint().apply { color = MUDO.toArgb(); textSize = 11.sp.toPx(); isAntiAlias = true }
+        val textoY = Paint(texto).apply { textAlign = Paint.Align.RIGHT }
+        // margen izquierdo justo para las etiquetas del eje vertical (pegadas al grafico)
+        val pEje = paso(y1 - y0)
+        val fmtY: (Double) -> String = { v -> if (abs(pEje) < 1) "%.2f".format(v) else "%.0f".format(v) }
+        val anchoEtq = generateSequence(ceil(y0 / pEje) * pEje) { it + pEje }.takeWhile { it <= y1 }
+            .maxOfOrNull { textoY.measureText(fmtY(it)) } ?: 0f
+        val izq = anchoEtq + 8.dp.toPx(); val der = 6.dp.toPx(); val arr = 8.dp.toPx(); val abj = 13.sp.toPx() * 2f
         val w = size.width - izq - der; val h = size.height - arr - abj
         fun px(t: Long) = izq + ((t - x0).toFloat() / (x1 - x0).toFloat()) * w
         fun py(v: Double) = arr + (1f - ((v - y0) / (y1 - y0)).toFloat()) * h
-        val texto = Paint().apply { color = MUDO.toArgb(); textSize = 11.sp.toPx(); isAntiAlias = true }
         val emoji = Paint().apply { textSize = 18.sp.toPx(); textAlign = Paint.Align.CENTER; isAntiAlias = true }
 
         // rango 70-180 y grilla
@@ -89,7 +95,7 @@ fun Grafico(
         while (yt <= y1) {
             val yy = py(yt)
             drawLine(TEXTO.copy(alpha = 0.16f), Offset(izq, yy), Offset(izq + w, yy), 1.5f)
-            drawIntoCanvas { it.nativeCanvas.drawText(if (abs(p) < 1) "%.2f".format(yt) else "%.0f".format(yt), 4f, yy + 4f, texto) }
+            drawIntoCanvas { it.nativeCanvas.drawText(fmtY(yt), izq - 4.dp.toPx(), yy + 4.dp.toPx(), textoY) }
             yt += p
         }
         for (i in 0..3) {

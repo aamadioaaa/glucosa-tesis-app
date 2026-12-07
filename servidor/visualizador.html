@@ -68,7 +68,9 @@
   <section class="cards">
     <div class="card" id="cG">
       <div class="lab">Glucosa actual</div>
-      <div class="big"><span id="gv">–</span><small>mg/dL</small><span class="arrow" id="ga">·</span></div>
+      <svg id="medidor" viewBox="0 0 220 128" style="width:100%;max-width:300px;display:block;margin:4px auto 0"></svg>
+      <div class="big" style="text-align:center;margin-top:-6px"><span id="gv">–</span><small>mg/dL</small><span class="arrow" id="ga">·</span></div>
+      <div class="sub" id="gt" style="text-align:center;font-size:16px;color:var(--txt)"></div>
       <div class="sub" id="gs">–</div>
     </div>
     <div class="card" id="cS">
@@ -171,6 +173,24 @@ const cero = {id:"cero", beforeDatasetsDraw(c){
 const COL = {ingesta:{fuerte:"255,92,147",moderada:"255,140,170",posible:"255,190,205"},
              alba:{fuerte:"157,123,255",moderada:"180,155,255",posible:"205,190,255"}};
 let EVENTOS = [], COMIDAS = [], EJERCICIOS = [];
+// ---- medidor semicircular 40-300 mg/dL con aguja (como el de Home Assistant)
+const MED = {min:40, max:300, tramos:[[40,70,"#ff5d5d"],[70,180,"#3fd68a"],[180,250,"#ffb454"],[250,300,"#ff5d5d"]]};
+function angMed(v){ const x=(Math.max(MED.min,Math.min(MED.max,v))-MED.min)/(MED.max-MED.min); return Math.PI*(1-x); }
+function ptMed(a,r){ return [110+r*Math.cos(a), 112-r*Math.sin(a)]; }
+function dibujarMedidor(v){
+  const svg=document.getElementById("medidor"); if(!svg) return;
+  let h="";
+  for(const [a0,a1,c] of MED.tramos){
+    const [x0,y0]=ptMed(angMed(a0),90), [x1,y1]=ptMed(angMed(a1),90);
+    h+=`<path d="M${x0.toFixed(1)} ${y0.toFixed(1)} A90 90 0 0 1 ${x1.toFixed(1)} ${y1.toFixed(1)}" stroke="${c}" stroke-width="26" fill="none"/>`;
+  }
+  if(v!=null){
+    const a=angMed(v), [xt,yt]=ptMed(a,104), [xb1,yb1]=ptMed(a+0.07,70), [xb2,yb2]=ptMed(a-0.07,70);
+    h+=`<path d="M${xt.toFixed(1)} ${yt.toFixed(1)} L${xb1.toFixed(1)} ${yb1.toFixed(1)} L${xb2.toFixed(1)} ${yb2.toFixed(1)} Z" fill="#fff" stroke="#111" stroke-width="1.5"/>`;
+  }
+  svg.innerHTML=h;
+}
+const TEND_TXT={"1":"bajando rápido","2":"bajando","3":"estable","4":"subiendo","5":"subiendo rápido"};
 const pluginEv = {id:"eventos", beforeDatasetsDraw(c){
   const {ctx, chartArea:a, scales:{x}} = c;
   for(const m of COMIDAS){
@@ -361,6 +381,8 @@ async function actualizar(){
     const u = act[act.length-1], f = FLECHAS[u.tr] || ["·",90,"var(--mut)"];
     const col = u.g<70||u.g>250 ? "var(--bad)" : (u.g>180 ? "var(--warn)" : "var(--txt)");
     const gv = document.getElementById("gv"); gv.textContent = Math.round(u.g); gv.style.color = col;
+    dibujarMedidor(u.g);
+    document.getElementById("gt").textContent = TEND_TXT[u.tr] || "";
     const ga = document.getElementById("ga"); ga.textContent = f[0]; ga.style.color = f[2];
     const edad = (Date.now()-ms(u.t))/60e3;
     document.getElementById("gs").textContent =

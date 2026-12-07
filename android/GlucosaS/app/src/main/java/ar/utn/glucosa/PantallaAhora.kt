@@ -110,43 +110,16 @@ fun PantallaAhora() {
         val d = datos
         Tarjeta {
             val u = d?.actual?.lastOrNull()
-            // lectura actual: circulo de color segun el rango, valor grande y flecha de tendencia
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier.size(150.dp).clip(CircleShape)
-                        .background(u?.let { colorGlucosa(it.v) } ?: MUDO.copy(alpha = 0.4f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(u?.v?.toInt()?.toString() ?: "–", fontSize = 54.sp, fontWeight = FontWeight.Bold,
-                            color = Color.White, lineHeight = 56.sp)
-                        Text("mg/dL", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                    Text(d?.tendencia?.let { FLECHAS[it] } ?: "", fontSize = 34.sp, color = Color.White,
-                        fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.CenterEnd).padding(end = 10.dp))
-                }
-                Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        when {
-                            u == null -> ""
-                            u.v < 70 -> "Glucosa baja"
-                            u.v > 250 -> "Glucosa muy alta"
-                            u.v > 180 -> "Glucosa alta"
-                            else -> "En rango"
-                        }, color = u?.let { colorGlucosa(it.v) } ?: TEXTO, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                    Text(d?.tendencia?.let { TENDENCIA_TXT[it] } ?: "", color = TEXTO, fontSize = 16.sp)
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        when {
-                            error != null && d == null -> "Sin conexión con la PC. Revisá la pestaña PC."
-                            u != null -> "Última lectura ${hhmm(u.t)}\nhace ${((System.currentTimeMillis() - u.t) / 60000)} min"
-                            else -> "cargando…"
-                        }, color = MUDO, fontSize = 14.sp)
-                    d?.pronostico?.getOrNull(29)?.let { Text("En 30′ ≈ ${it.g.toInt()}", color = TEXTO, fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp)) }
-                }
-            }
+            // lectura actual: medidor semicircular con aguja, valor grande y tendencia
+            Medidor(u?.v, d?.tendencia)
+            Text(
+                when {
+                    error != null && d == null -> "Sin conexión con la PC. Revisá la pestaña PC."
+                    u != null -> "Última lectura ${hhmm(u.t)} · hace ${((System.currentTimeMillis() - u.t) / 60000)} min" +
+                            (d?.pronostico?.getOrNull(29)?.let { " · en 30′ ≈ ${it.g.toInt()}" } ?: "")
+                    else -> "cargando…"
+                }, color = MUDO, fontSize = 14.sp, modifier = Modifier.fillMaxWidth(),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             if (d != null) {
                 Spacer(Modifier.height(8.dp))
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -295,5 +268,53 @@ fun Leyenda(items: List<Pair<Color, String>>) {
                 Text(t, color = MUDO, fontSize = 12.sp)
             }
         }
+    }
+}
+
+
+/** Medidor semicircular 40-300 mg/dL (rojo <70, verde 70-180, naranja 180-250, rojo >250) con aguja,
+ *  valor grande y flecha + texto de tendencia debajo. */
+@Composable
+fun Medidor(g: Double?, tendencia: String?) {
+    val tramos = listOf(40.0 to 70.0 to ROJO, 70.0 to 180.0 to VERDE, 180.0 to 250.0 to NARANJA, 250.0 to 300.0 to ROJO)
+    fun ang(v: Double) = 180.0 * ((v.coerceIn(40.0, 300.0) - 40.0) / 260.0)   // 0 = izquierda, 180 = derecha
+    val aguja = TEXTO
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        androidx.compose.foundation.Canvas(Modifier.fillMaxWidth(0.85f).height(150.dp)) {
+            val grosor = 30.dp.toPx()
+            val r = minOf(size.width / 2f, size.height) - grosor / 2f - 2f
+            val c = androidx.compose.ui.geometry.Offset(size.width / 2f, size.height - 4f)
+            val tl = androidx.compose.ui.geometry.Offset(c.x - r, c.y - r)
+            val tam = androidx.compose.ui.geometry.Size(2 * r, 2 * r)
+            tramos.forEach { (rango, col) ->
+                val a0 = 180f + ang(rango.first).toFloat(); val barrido = (ang(rango.second) - ang(rango.first)).toFloat()
+                drawArc(col, a0, barrido, false, tl, tam, style = androidx.compose.ui.graphics.drawscope.Stroke(grosor))
+            }
+            if (g != null) {
+                val a = Math.toRadians(180.0 + ang(g))
+                fun p(rr: Float, da: Double = 0.0) = androidx.compose.ui.geometry.Offset(
+                    (c.x + rr * kotlin.math.cos(a + da)).toFloat(), (c.y + rr * kotlin.math.sin(a + da)).toFloat())
+                val punta = p(r + grosor / 2f + 4f)
+                val camino = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(punta.x, punta.y)
+                    val b1 = p(r - grosor * 0.9f, 0.09); val b2 = p(r - grosor * 0.9f, -0.09)
+                    lineTo(b1.x, b1.y); lineTo(b2.x, b2.y); close()
+                }
+                drawPath(camino, aguja)
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(g?.toInt()?.toString() ?: "–", fontSize = 56.sp, fontWeight = FontWeight.Bold,
+                color = g?.let { colorGlucosa(it) } ?: TEXTO)
+            Text(" mg/dL ", fontSize = 18.sp, color = MUDO)
+            Text(tendencia?.let { FLECHAS[it] } ?: "", fontSize = 44.sp, fontWeight = FontWeight.Bold, color = TEXTO)
+        }
+        Text(
+            listOfNotNull(
+                g?.let { when { it < 70 -> "Glucosa baja"; it > 250 -> "Glucosa muy alta"; it > 180 -> "Glucosa alta"; else -> "En rango" } },
+                tendencia?.let { TENDENCIA_TXT[it] },
+            ).joinToString(" · "),
+            fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = g?.let { colorGlucosa(it) } ?: TEXTO,
+        )
     }
 }
