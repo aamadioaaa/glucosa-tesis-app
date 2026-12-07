@@ -99,6 +99,17 @@ object Api {
     suspend fun nfc(ctx: Context, d: JSONObject): JSONObject = JSONObject(pedir(ctx, "/api/nfc", d, 60000))
 
     /** Direccion de la PC que respondio la ultima vez (para abrir paginas en el WebView). */
+    /** Con el wifi de casa, pide a la PC su dirección de Tailscale y la guarda como "fuera de casa".
+     *  Así la app sabe adónde ir cuando no hay wifi, sin tener que escribirla a mano. */
+    suspend fun sincronizarTailscale(ctx: Context): Unit = withContext(Dispatchers.IO) {
+        try {
+            val o = JSONObject(conectar(servidor(ctx), "/api/estado", null, 3000, 10000))
+            val t = o.optString("tailscale", "")
+            if (t.startsWith("http") && t != servidorRemoto(ctx)) guardarServidorRemoto(ctx, t)
+        } catch (_: Exception) { }
+        Unit
+    }
+
     fun baseActiva(ctx: Context): String = if (activo(ctx) == "afuera") servidorRemoto(ctx) else servidor(ctx)
 
     suspend fun pasos(ctx: Context, muestras: JSONArray): JSONObject =

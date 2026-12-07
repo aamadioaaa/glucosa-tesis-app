@@ -72,6 +72,7 @@ class MainActivity : ComponentActivity() {
             try { ServicioPasos.iniciar(this) } catch (e: Exception) { }
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
             ServicioCaminata.subirFinal(applicationContext)     // por si una caminata quedo sin subir
+            Api.sincronizarTailscale(applicationContext)        // direccion "fuera de casa" automatica
         }
         setContent {
             MaterialTheme(

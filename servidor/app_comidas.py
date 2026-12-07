@@ -112,6 +112,16 @@ def leer_csv(nombre):
         return list(csv.DictReader(f))
 
 
+def url_tailscale():
+    """Dirección de esta PC en Tailscale (100.64.0.0/10), o None."""
+    try:
+        ips = {a[4][0] for a in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)}
+    except OSError:
+        ips = set()
+    ts = sorted(i for i in ips if i.startswith("100.") and 64 <= int(i.split(".")[1]) <= 127)
+    return f"http://{ts[0]}:{PUERTO}" if ts else None
+
+
 def estado():
     act = leer_csv("linkup_actual.csv")
     s = [r for r in leer_csv("s_actual.csv") if r.get("estado") == "consolidado"]
@@ -120,7 +130,8 @@ def estado():
     return {"glucosa": u.get("mg_dl"), "tendencia": u.get("tendencia"), "hora": u.get("utc"),
             "S": s[-1]["S"] if s else None,
             "ultimas": [{"t": r["utc"], "g": r["mg_dl"]} for r in act[-120:]],
-            "eventos": ev[-5:], "comidas": leer_csv("comidas.csv")[-10:][::-1]}
+            "eventos": ev[-5:], "comidas": leer_csv("comidas.csv")[-10:][::-1],
+            "tailscale": url_tailscale()}
 
 
 def datos_completos(horas=24):
@@ -384,13 +395,9 @@ if __name__ == "__main__":
     c = cfg()
     print("Estimador de fotos:", c.get("estimador") or "manual (sin estimacion automatica)")
     print(f"\n  En casa (mismo wifi):  http://{ip_local()}:{PUERTO}")
-    try:
-        ips = {a[4][0] for a in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)}
-    except OSError:
-        ips = set()
-    ts = sorted(i for i in ips if i.startswith("100.") and 64 <= int(i.split(".")[1]) <= 127)
+    ts = url_tailscale()
     if ts:
-        print(f"  Fuera de casa (Tailscale):  http://{ts[0]}:{PUERTO}")
+        print(f"  Fuera de casa (Tailscale):  {ts}")
     else:
         print("  Fuera de casa: instala Tailscale en la PC y en el celular (ver COMO_CONECTAR_AFUERA.txt)")
     print()
