@@ -1,9 +1,16 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <path android:pathData="M24,66 C36,66 40,40 50,40 C60,40 62,74 72,64 C78,58 80,52 86,52"
-        android:strokeColor="#4CC2FF" android:strokeWidth="6" android:strokeLineCap="round"
-        android:fillColor="#00000000"/>
-    <path android:pathData="M50,40 m-5,0 a5,5 0 1,0 10,0 a5,5 0 1,0 -10,0"
-        android:fillColor="#FF6B6B"/>
+    <!-- gota de glucosa -->
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M54,22 C54,22 34,46 34,60 A20,20 0 0,0 74,60 C74,46 54,22 54,22 Z"/>
+    <!-- curva de glucosa con pronostico -->
+    <path android:strokeColor="#0B63C9" android:strokeWidth="4.5" android:strokeLineCap="round"
+        android:strokeLineJoin="round" android:fillColor="#00000000"
+        android:pathData="M41,66 L47,60 L53,64 L59,55"/>
+    <path android:strokeColor="#1FB866" android:strokeWidth="4.5" android:strokeLineCap="round"
+        android:fillColor="#00000000"
+        android:pathData="M59,55 L65,51"/>
+    <path android:fillColor="#1FB866"
+        android:pathData="M65,51 m-3.6,0 a3.6,3.6 0 1,0 7.2,0 a3.6,3.6 0 1,0 -7.2,0"/>
 </vector>

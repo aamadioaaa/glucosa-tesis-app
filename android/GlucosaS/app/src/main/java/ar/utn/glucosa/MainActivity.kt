@@ -19,6 +19,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.size
 import androidx.compose.ui.graphics.Color
 
 /** Tema: claro (estilo lector de glucosa, alto contraste) u oscuro. Se elige en PC → Lectura. */
@@ -95,7 +97,8 @@ class MainActivity : ComponentActivity() {
 @androidx.compose.runtime.Composable
 fun App() {
     var pestana by rememberSaveable { mutableIntStateOf(0) }
-    val nombres = listOf("📈" to "Ahora", "🍽️" to "Comer", "🚶" to "Caminar", "🧠" to "Aprende", "⚙️" to "PC")
+    val nombres = listOf(R.drawable.ic_tab_ahora to "Ahora", R.drawable.ic_tab_comer to "Comer",
+        R.drawable.ic_tab_caminar to "Caminar", R.drawable.ic_tab_aprende to "Aprende", R.drawable.ic_tab_pc to "PC")
     Scaffold(
         containerColor = FONDO,
         bottomBar = {
@@ -103,10 +106,12 @@ fun App() {
                 nombres.forEachIndexed { i, (ico, txt) ->
                     NavigationBarItem(
                         selected = pestana == i, onClick = { pestana = i },
-                        icon = { Text(ico, style = MaterialTheme.typography.titleLarge) },
+                        icon = { androidx.compose.material3.Icon(androidx.compose.ui.res.painterResource(ico), txt,
+                            Modifier.size(26.dp)) },
                         label = { Text(txt) },
-                        colors = NavigationBarItemDefaults.colors(indicatorColor = PANEL2,
-                            selectedTextColor = TEXTO, unselectedTextColor = MUDO),
+                        colors = NavigationBarItemDefaults.colors(indicatorColor = AZUL.copy(alpha = 0.15f),
+                            selectedIconColor = AZUL, unselectedIconColor = MUDO,
+                            selectedTextColor = AZUL, unselectedTextColor = MUDO),
                     )
                 }
             }
