@@ -37,6 +37,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -132,14 +133,14 @@ fun PantallaCaminatas() {
         Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = { recargar++ }) { Text("Actualizar mapa") }
         }
-        val url = Api.baseActiva(ctx) + "/caminatas?solo=1"
+        val url = Api.baseActiva(ctx) + "/caminatas?solo=1" + (if (Tema.claro.value) "&claro=1" else "")
         AndroidView(
             factory = { c ->
                 WebView(c).apply {
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
                     settings.textZoom = (100 * Lectura.escala.floatValue).toInt()
-                    setBackgroundColor(0xFF0E1420.toInt())
+                    setBackgroundColor(FONDO.toArgb())
                     webViewClient = object : WebViewClient() {
                         override fun onPageFinished(view: WebView?, u: String?) {
                             // al terminar de cargar, mandar la ultima ubicacion conocida

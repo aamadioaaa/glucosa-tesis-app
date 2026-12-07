@@ -19,6 +19,11 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -55,10 +60,12 @@ fun Tarjeta(titulo: String? = null, contenido: @Composable () -> Unit) {
     }
 }
 
+val TENDENCIA_TXT = mapOf("1" to "bajando rápido", "2" to "bajando", "3" to "estable", "4" to "subiendo", "5" to "subiendo rápido")
+
 fun colorGlucosa(g: Double): Color = when {
-    g < 70 || g > 250 -> Color(0xFFFF5D5D)
+    g < 70 || g > 250 -> ROJO
     g > 180 -> NARANJA
-    else -> TEXTO
+    else -> VERDE
 }
 
 fun franjasDe(d: Datos): List<Franja> = d.eventos.map {
@@ -84,19 +91,43 @@ fun PantallaAhora() {
         val d = datos
         Tarjeta {
             val u = d?.actual?.lastOrNull()
-            Row(verticalAlignment = Alignment.Bottom) {
-                Text(u?.v?.toInt()?.toString() ?: "–", fontSize = 60.sp, fontWeight = FontWeight.Bold,
-                    color = u?.let { colorGlucosa(it.v) } ?: TEXTO)
-                Text(" mg/dL", color = MUDO, fontSize = 16.sp, modifier = Modifier.padding(bottom = 12.dp))
-                Spacer(Modifier.weight(1f))
-                Text(d?.tendencia?.let { FLECHAS[it] } ?: "", fontSize = 40.sp, color = TEXTO)
+            // lectura actual: circulo de color segun el rango, valor grande y flecha de tendencia
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier.size(150.dp).clip(CircleShape)
+                        .background(u?.let { colorGlucosa(it.v) } ?: MUDO.copy(alpha = 0.4f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(u?.v?.toInt()?.toString() ?: "–", fontSize = 54.sp, fontWeight = FontWeight.Bold,
+                            color = Color.White, lineHeight = 56.sp)
+                        Text("mg/dL", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    Text(d?.tendencia?.let { FLECHAS[it] } ?: "", fontSize = 34.sp, color = Color.White,
+                        fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.CenterEnd).padding(end = 10.dp))
+                }
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        when {
+                            u == null -> ""
+                            u.v < 70 -> "Glucosa baja"
+                            u.v > 250 -> "Glucosa muy alta"
+                            u.v > 180 -> "Glucosa alta"
+                            else -> "En rango"
+                        }, color = u?.let { colorGlucosa(it.v) } ?: TEXTO, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                    Text(d?.tendencia?.let { TENDENCIA_TXT[it] } ?: "", color = TEXTO, fontSize = 16.sp)
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        when {
+                            error != null && d == null -> "Sin conexión con la PC. Revisá la pestaña PC."
+                            u != null -> "Última lectura ${hhmm(u.t)}\nhace ${((System.currentTimeMillis() - u.t) / 60000)} min"
+                            else -> "cargando…"
+                        }, color = MUDO, fontSize = 14.sp)
+                    d?.pronostico?.getOrNull(29)?.let { Text("En 30′ ≈ ${it.g.toInt()}", color = TEXTO, fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp)) }
+                }
             }
-            Text(
-                when {
-                    error != null && d == null -> "Sin conexión con la PC: $error. Revisá la dirección en la pestaña PC."
-                    u != null -> "${hhmm(u.t)} · hace ${((System.currentTimeMillis() - u.t) / 60000)} min"
-                    else -> "cargando…"
-                }, color = MUDO, fontSize = 13.sp)
             if (d != null) {
                 Spacer(Modifier.height(8.dp))
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -128,8 +159,8 @@ fun PantallaAhora() {
                         Serie(d.actual, AZUL, 2.5f),
                         Serie(d.historial.filter { x0 == null || it.t >= x0 }, AZUL, sinLinea = true),
                         Serie(d.modelo.map { Punto(it.t, it.g) }, VERDE, 2f, punteada = true),
-                        Serie(d.pronostico0, Color(0xAACCCCCC), 1.5f, punteada = true),
-                        Serie(d.pronostico.map { Punto(it.t, it.g) }, Color(0xDDFFFFFF), 2.2f, punteada = true),
+                        Serie(d.pronostico0, MUDO.copy(alpha = 0.6f), 1.5f, punteada = true),
+                        Serie(d.pronostico.map { Punto(it.t, it.g) }, NEUTRO.copy(alpha = 0.85f), 2.2f, punteada = true),
                     ),
                     bandas = listOf(
                         BandaSerie(d.modelo.map { it.t }, d.modelo.map { it.lo }, d.modelo.map { it.hi }, VERDE.copy(alpha = 0.16f)),
@@ -139,7 +170,7 @@ fun PantallaAhora() {
                     marcas = d.comidas.map { Marca(it.t, "🍽️", it.hc?.let { h -> "${h.toInt()} g HC" } ?: "", NARANJA) },
                     xMin = x0, rangoVerde = 70.0 to 180.0, alto = 240.dp,
                 )
-                Leyenda(listOf(AZUL to "glucosa", VERDE to "modelo 15′", Color(0xDDFFFFFF) to "modelo +2 h (S pronosticada)", Color(0xAACCCCCC) to "pronóstico (S=0)"))
+                Leyenda(listOf(AZUL to "glucosa", VERDE to "modelo 15′", NEUTRO.copy(alpha = 0.85f) to "modelo +2 h (S pronosticada)", MUDO.copy(alpha = 0.6f) to "pronóstico (S=0)"))
                 d.pronostico.getOrNull(29)?.let { p30 ->
                     val p60 = d.pronostico.getOrNull(59) ?: d.pronostico.last()
                     val p120 = d.pronostico.last()
@@ -149,7 +180,7 @@ fun PantallaAhora() {
                 }
             }
             Tarjeta("Forzamiento metabólico S(t) · 1 min") {
-                val cian = Color(0xFF4DD0E1)
+                val cian = if (Tema.claro.value) Color(0xFF00838F) else Color(0xFF4DD0E1)
                 var verTesis by remember { mutableStateOf(false) }
                 val ultimoC = d.sCons.lastOrNull()
                 val s1 = d.s1.filter { x0 == null || it.t >= x0 }
@@ -164,7 +195,7 @@ fun PantallaAhora() {
                     bandas = listOf(BandaSerie(d.sRed.map { it.t }, d.sRed.map { it.lo }, d.sRed.map { it.hi }, cian.copy(alpha = 0.18f))),
                     franjas = franjasDe(d), xMin = x0,
                     xMax = d.pronostico.maxOfOrNull { it.t } ?: d.actual.maxOfOrNull { it.t },
-                    lineasH = listOf(0.0 to Color(0x55FFFFFF)), alto = 200.dp,
+                    lineasH = listOf(0.0 to TEXTO.copy(alpha = 0.35f)), alto = 200.dp,
                 )
                 Leyenda(listOfNotNull(ROJO to "S(t) 1′", cian to "red / S pronosticada (punteada)",
                     if (verTesis) NARANJA to "tesis 15′" else null))

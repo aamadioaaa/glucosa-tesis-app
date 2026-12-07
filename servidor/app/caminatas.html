@@ -26,6 +26,8 @@
   .ley{display:flex;gap:14px;flex-wrap:wrap;color:var(--mut);font-size:14px;margin-top:6px}
   .ley i{display:inline-block;width:18px;height:4px;border-radius:2px;margin-right:5px;vertical-align:middle}
   #graf{height:230px} .vacio{color:var(--mut);padding:30px;text-align:center}
+  body.claro{--bg:#eef1f5;--panel:#ffffff;--borde:#c3ccd8;--txt:#0f1722;--mut:#3a4656}
+  body.claro .tile{background:#f6f8fb} body.claro #lista .it:hover,body.claro #lista .it.on{background:#e3e8ef}
   @media (max-width:800px){main{grid-template-columns:1fr}}
 </style>
 </head>
@@ -47,6 +49,7 @@
 <script>
 const Q = new URLSearchParams(location.search);
 if (Q.get("solo")) document.body.classList.add("solo");
+if (Q.get("claro")) document.body.classList.add("claro");
 let sel = Q.get("id"), mapa, capa, graf;
 const hhmm = t => new Date(t).toLocaleTimeString("es-AR",{hour:"2-digit",minute:"2-digit"});
 const fecha = t => new Date(t).toLocaleDateString("es-AR",{weekday:"short",day:"numeric",month:"short"});

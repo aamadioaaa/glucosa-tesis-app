@@ -76,19 +76,19 @@ fun Grafico(
         val w = size.width - izq - der; val h = size.height - arr - abj
         fun px(t: Long) = izq + ((t - x0).toFloat() / (x1 - x0).toFloat()) * w
         fun py(v: Double) = arr + (1f - ((v - y0) / (y1 - y0)).toFloat()) * h
-        val texto = Paint().apply { color = Color(0xFFD0DAE6).toArgb(); textSize = 11.sp.toPx(); isAntiAlias = true }
+        val texto = Paint().apply { color = MUDO.toArgb(); textSize = 11.sp.toPx(); isAntiAlias = true }
         val emoji = Paint().apply { textSize = 18.sp.toPx(); textAlign = Paint.Align.CENTER; isAntiAlias = true }
 
         // rango 70-180 y grilla
         rangoVerde?.let { (lo, hi) ->
             val a = py(hi).coerceIn(arr, arr + h); val b = py(lo).coerceIn(arr, arr + h)
-            drawRect(Color(0x243FD68A), Offset(izq, a), Size(w, b - a))
+            drawRect(VERDE.copy(alpha = if (Tema.claro.value) 0.16f else 0.14f), Offset(izq, a), Size(w, b - a))
         }
         val p = paso(y1 - y0)
         var yt = ceil(y0 / p) * p
         while (yt <= y1) {
             val yy = py(yt)
-            drawLine(Color(0x2EFFFFFF), Offset(izq, yy), Offset(izq + w, yy), 1.5f)
+            drawLine(TEXTO.copy(alpha = 0.16f), Offset(izq, yy), Offset(izq + w, yy), 1.5f)
             drawIntoCanvas { it.nativeCanvas.drawText(if (abs(p) < 1) "%.2f".format(yt) else "%.0f".format(yt), 4f, yy + 4f, texto) }
             yt += p
         }

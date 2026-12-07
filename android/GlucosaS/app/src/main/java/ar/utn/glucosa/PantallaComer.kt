@@ -185,7 +185,7 @@ fun PantallaComer(alGuardar: () -> Unit) {
                 Spacer(Modifier.height(8.dp))
             }
             aviso?.let {
-                Text(it, color = Color(0xFFFFD98A), fontSize = 13.sp,
+                Text(it, color = NARANJA, fontSize = 13.sp,
                     modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
                         .padding(vertical = 4.dp))
                 Spacer(Modifier.height(6.dp))
@@ -258,7 +258,7 @@ fun PantallaComer(alGuardar: () -> Unit) {
                     } catch (e: Exception) { aviso = "No se pudo guardar: ${e.message}" }
                     ocupado = false
                 }
-            }) { Text("Guardar comida", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF06210F)) }
+            }) { Text("Guardar comida", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color.White) }
     }
 }
 
@@ -269,14 +269,14 @@ fun TarjetaPrediccion(p: Prediccion) {
         val parecidas = p.parecidas.map { q -> Serie(t.zip(q.dg).map { (x, v) -> Punto(x, p.g0 + v) }, MUDO.copy(alpha = 0.6f), 1.2f) }
         Grafico(
             series = parecidas + listOf(
-                Serie(t.zip(p.aPriori).map { Punto(it.first, it.second) }, Color(0x99FFFFFF), 1.5f, punteada = true),
+                Serie(t.zip(p.aPriori).map { Punto(it.first, it.second) }, NEUTRO.copy(alpha = 0.6f), 1.5f, punteada = true),
                 Serie(t.zip(p.g).map { Punto(it.first, it.second) }, VIOLETA, 3f),
             ),
             bandas = listOf(BandaSerie(t, p.lo, p.hi, VIOLETA.copy(alpha = 0.18f))),
             rangoVerde = 70.0 to 180.0, lineasH = listOf(180.0 to NARANJA.copy(alpha = 0.6f)),
             etiquetaX = { "+${it / 60_000}′" }, alto = 220.dp,
         )
-        Leyenda(listOf(VIOLETA to "predicción + banda 80 %", Color(0x99FFFFFF) to "a priori", MUDO to "comidas parecidas"))
+        Leyenda(listOf(VIOLETA to "predicción + banda 80 %", NEUTRO.copy(alpha = 0.6f) to "a priori", MUDO to "comidas parecidas"))
         Spacer(Modifier.height(8.dp))
         Text("Pico esperado: ${p.pico.toInt()} mg/dL a los ${p.picoMin} min · ${p.minSobre180} min sobre 180",
             color = TEXTO, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
@@ -289,6 +289,6 @@ fun TarjetaPrediccion(p: Prediccion) {
                 color = MUDO, fontSize = 12.sp)
         if (p.nEpisodios < 10)
             Text("Con pocas comidas aprendidas la curva se apoya en el a priori genérico: tomala como orientación, no como decisión.",
-                color = Color(0xFFFFD98A), fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+                color = NARANJA, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
     }
 }

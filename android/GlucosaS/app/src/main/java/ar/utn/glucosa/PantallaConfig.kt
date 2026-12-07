@@ -143,6 +143,10 @@ fun PantallaConfig() {
 
     Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 8.dp)) {
         Tarjeta("👁️ Lectura") {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Tema claro (fondo blanco, alto contraste)", color = TEXTO, modifier = Modifier.weight(1f))
+                Switch(checked = Tema.claro.value, onCheckedChange = { Tema.guardar(ctx, it) })
+            }
             Text("Tamaño del texto y de los gráficos", color = TEXTO)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
                 listOf(1.0f to "100%", 1.15f to "115%", 1.3f to "130%", 1.5f to "150%").forEach { (v, n) ->
@@ -263,7 +267,7 @@ fun PantallaConfig() {
                         try { Api.guardarPerfil(ctx, p); Toast.makeText(ctx, "Perfil guardado en la PC", Toast.LENGTH_SHORT).show() }
                         catch (e: Exception) { Toast.makeText(ctx, "Error: ${e.message}", Toast.LENGTH_LONG).show() }
                     }
-                }) { Text("Guardar perfil y horarios", color = androidx.compose.ui.graphics.Color(0xFF06210F), fontWeight = FontWeight.SemiBold) }
+                }) { Text("Guardar perfil y horarios", color = androidx.compose.ui.graphics.Color.White, fontWeight = FontWeight.SemiBold) }
 
             Tarjeta("⏱️ Registrar un ejercicio") {
                 SelectorActividad(actAhora, actividades) { actAhora = it }
