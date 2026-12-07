@@ -88,6 +88,7 @@ object Api {
     suspend fun predecir(ctx: Context, macros: JSONObject): Prediccion =
         Prediccion.de(JSONObject(pedir(ctx, "/api/predecir", macros, 60000)))
     suspend fun guardar(ctx: Context, comida: JSONObject): JSONObject = JSONObject(pedir(ctx, "/api/comida", comida))
+    suspend fun editarComida(ctx: Context, cambios: JSONObject): JSONObject = JSONObject(pedir(ctx, "/api/comida/editar", cambios))
     suspend fun perfil(ctx: Context): JSONObject = JSONObject(pedir(ctx, "/api/perfil"))
     suspend fun guardarPerfil(ctx: Context, p: JSONObject): JSONObject = JSONObject(pedir(ctx, "/api/perfil", p))
     suspend fun ejercicio(ctx: Context, e: JSONObject): JSONObject = JSONObject(pedir(ctx, "/api/ejercicio", e))
@@ -120,6 +121,7 @@ data class Evento(val tipo: String, val a: Long, val b: Long, val cat: String, v
 data class Ejercicio(val a: Long, val b: Long, val act: String)
 data class ComidaMarca(val t: Long, val desc: String, val hc: Double?)
 data class MiComida(val id: String, val t: Long, val desc: String, val hc: String, val p: String, val g: String,
+                    val fibra: String, val kcal: String,
                     val faltaMin: Int, val estado: String, val g0: Double?, val realDg: List<Double>?,
                     val predG: List<Double>?)
 
@@ -165,7 +167,8 @@ data class Datos(
                 aprendizaje = o.optJSONObject("aprendizaje") ?: JSONObject(),
                 misComidas = arr(o, "mis_comidas").map {
                     MiComida(it.optString("id"), tiempo(it.optString("t")), it.optString("descripcion"),
-                        it.optString("hc"), it.optString("p"), it.optString("g"), it.optInt("falta_min"),
+                        it.optString("hc"), it.optString("p"), it.optString("g"),
+                        it.optString("fibra"), it.optString("kcal"), it.optInt("falta_min"),
                         it.optString("estado"), it.num("g0"), lista(it.optJSONArray("real_dg")),
                         lista(it.optJSONObject("prediccion")?.optJSONArray("g")))
                 },

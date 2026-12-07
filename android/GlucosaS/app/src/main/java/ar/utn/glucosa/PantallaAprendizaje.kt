@@ -1,6 +1,13 @@
 package ar.utn.glucosa
 
 import android.widget.Toast
+import org.json.JSONObject
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.AlertDialog
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -32,10 +39,25 @@ fun PantallaAprendizaje() {
     val ctx = LocalContext.current
     var datos by remember { mutableStateOf<Datos?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(Unit) {
+    var editando by remember { mutableStateOf<MiComida?>(null) }
+    var recargar by remember { mutableStateOf(0) }
+    val alcance = rememberCoroutineScope()
+    LaunchedEffect(recargar) {
         while (true) {
             try { datos = Api.datos(ctx, 3); error = null } catch (e: Exception) { error = e.message }
             delay(60_000)
+        }
+    }
+    editando?.let { c ->
+        DialogoEditarComida(c, alCerrar = { editando = null }) { cambios ->
+            alcance.launch {
+                try {
+                    val r = Api.editarComida(ctx, cambios)
+                    Toast.makeText(ctx, if (r.optBoolean("reaprende")) "Guardado: se vuelve a aprender con los datos nuevos"
+                        else "Guardado", Toast.LENGTH_SHORT).show()
+                    editando = null; recargar++
+                } catch (e: Exception) { Toast.makeText(ctx, "No se pudo guardar: ${e.message}", Toast.LENGTH_LONG).show() }
+            }
         }
     }
     Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 8.dp)) {
@@ -59,8 +81,11 @@ fun PantallaAprendizaje() {
         }
         d.misComidas.forEach { c ->
             Tarjeta(c.desc.ifBlank { "(sin descripción)" }) {
-                Text("${hhmm(c.t)} · HC ${c.hc.ifBlank { "–" }} g · P ${c.p.ifBlank { "–" }} g · G ${c.g.ifBlank { "–" }} g",
-                    color = MUDO, fontSize = 13.sp)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("${hhmm(c.t)} · HC ${c.hc.ifBlank { "–" }} g · P ${c.p.ifBlank { "–" }} g · G ${c.g.ifBlank { "–" }} g",
+                        color = MUDO, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                    OutlinedButton(onClick = { editando = c }) { Text("✏️ Editar") }
+                }
                 when {
                     c.estado == "esperando" -> Text("⏳ Esperando la respuesta: faltan ${c.faltaMin} min", color = NARANJA, fontSize = 14.sp)
                     c.estado != "ok" -> Text("⚠️ ${c.estado} (hubo huecos en la glucosa)", color = NARANJA, fontSize = 14.sp)
@@ -80,4 +105,63 @@ fun PantallaAprendizaje() {
             }
         }
     }
+}
+
+
+@Composable
+fun DialogoEditarComida(c: MiComida, alCerrar: () -> Unit, alGuardar: (JSONObject) -> Unit) {
+    val zona = java.time.ZoneId.systemDefault()
+    val fecha = java.time.Instant.ofEpochMilli(c.t).atZone(zona)
+    var desc by remember { mutableStateOf(c.desc) }
+    var hora by remember { mutableStateOf("%02d:%02d".format(fecha.hour, fecha.minute)) }
+    var hc by remember { mutableStateOf(c.hc.removeSuffix(".0")) }
+    var p by remember { mutableStateOf(c.p.removeSuffix(".0")) }
+    var g by remember { mutableStateOf(c.g.removeSuffix(".0")) }
+    var fibra by remember { mutableStateOf(c.fibra.removeSuffix(".0")) }
+    var kcal by remember { mutableStateOf(c.kcal.removeSuffix(".0")) }
+    val num = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+    AlertDialog(
+        onDismissRequest = alCerrar,
+        title = { Text("Editar comida") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                OutlinedTextField(desc, { desc = it }, Modifier.fillMaxWidth(), label = { Text("Descripción") }, minLines = 2)
+                OutlinedTextField(hora, { hora = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Hora (HH:MM)") })
+                Row {
+                    OutlinedTextField(hc, { hc = it }, Modifier.weight(1f).padding(end = 4.dp), singleLine = true, label = { Text("HC g") }, keyboardOptions = num)
+                    OutlinedTextField(p, { p = it }, Modifier.weight(1f).padding(end = 4.dp), singleLine = true, label = { Text("Prot g") }, keyboardOptions = num)
+                    OutlinedTextField(g, { g = it }, Modifier.weight(1f), singleLine = true, label = { Text("Grasa g") }, keyboardOptions = num)
+                }
+                Row {
+                    OutlinedTextField(fibra, { fibra = it }, Modifier.weight(1f).padding(end = 4.dp), singleLine = true, label = { Text("Fibra g") }, keyboardOptions = num)
+                    OutlinedTextField(kcal, { kcal = it }, Modifier.weight(1f), singleLine = true, label = { Text("kcal") }, keyboardOptions = num)
+                }
+                Text("Si cambiás la hora o los números y la comida ya se había aprendido, se vuelve a aprender.",
+                    color = MUDO, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val m = Regex("""^(\d{1,2}):(\d{2})$""").find(hora.trim())
+                val o = JSONObject().put("id", c.id).put("descripcion", desc.trim())
+                    .put("carbohidratos_g", hc.trim().replace(',', '.')).put("proteinas_g", p.trim().replace(',', '.'))
+                    .put("grasas_g", g.trim().replace(',', '.')).put("fibra_g", fibra.trim().replace(',', '.'))
+                    .put("calorias_kcal", kcal.trim().replace(',', '.'))
+                if (m != null) {
+                    val nueva = fecha.withHour(m.groupValues[1].toInt().coerceIn(0, 23)).withMinute(m.groupValues[2].toInt().coerceIn(0, 59))
+                    if (nueva.toInstant().toEpochMilli() / 60000 != c.t / 60000)
+                        o.put("hora_comida_utc", nueva.toInstant().toString())
+                }
+                // mandar solo lo que cambio (el servidor tambien compara)
+                if (desc.trim() == c.desc) o.remove("descripcion")
+                if (hc.trim() == c.hc.removeSuffix(".0")) o.remove("carbohidratos_g")
+                if (p.trim() == c.p.removeSuffix(".0")) o.remove("proteinas_g")
+                if (g.trim() == c.g.removeSuffix(".0")) o.remove("grasas_g")
+                if (fibra.trim() == c.fibra.removeSuffix(".0")) o.remove("fibra_g")
+                if (kcal.trim() == c.kcal.removeSuffix(".0")) o.remove("calorias_kcal")
+                alGuardar(o)
+            }) { Text("Guardar") }
+        },
+        dismissButton = { TextButton(onClick = alCerrar) { Text("Cancelar") } },
+    )
 }

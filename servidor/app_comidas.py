@@ -137,6 +137,7 @@ def datos_completos(horas=24):
         t0 = aprendizaje._t(c["hora_comida_utc"]).timestamp() if c.get("hora_comida_utc") else ahora
         e = eps.get(c["id"])
         item = {"id": c["id"], "t": c["hora_comida_utc"], "descripcion": c.get("descripcion", ""),
+                "fibra": c.get("fibra_g", ""), "kcal": c.get("calorias_kcal", ""),
                 "foto": c.get("foto", ""), "hc": c.get("carbohidratos_g", ""), "p": c.get("proteinas_g", ""),
                 "g": c.get("grasas_g", ""),
                 "falta_min": max(0, round((t0 + aprendizaje.VENTANA_MIN * 60 - ahora) / 60)),
@@ -211,6 +212,50 @@ def guardar_comida(d):
     return fila
 
 
+EDITABLES = ["hora_comida_utc", "descripcion", "carbohidratos_g", "proteinas_g", "grasas_g", "fibra_g",
+             "calorias_kcal", "porcion", "notas"]
+
+
+def editar_comida(d):
+    """Corrige una comida ya guardada (por id). Si cambian la hora o los macros y la comida ya
+    se habia aprendido, se rehace su episodio y se reentrena; si solo cambia la descripcion,
+    se actualiza el texto."""
+    filas = leer_csv("comidas.csv")
+    c = next((f for f in filas if f["id"] == str(d.get("id"))), None)
+    if c is None:
+        raise ValueError("no existe la comida " + str(d.get("id")))
+    cambios = {k: str(d[k]) for k in EDITABLES if k in d and str(d[k]) != (c.get(k) or "")}
+    if not cambios:
+        return {"id": c["id"], "cambios": []}
+    c.update(cambios)
+    c["notas"] = ((c.get("notas") or "") + f" [editada {datetime.now():%d/%m %H:%M}]").strip()
+    tmp = R_COMIDAS + ".tmp"
+    with open(tmp, "w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=CAMPOS, extrasaction="ignore")
+        w.writeheader()
+        w.writerows(filas)
+    os.replace(tmp, R_COMIDAS)
+    rehacer = any(k != "descripcion" and k != "notas" for k in cambios)
+    eps = leer_csv("episodios.csv")
+    campos_ep = list(eps[0].keys()) if eps else []
+    if eps and any(e["id"] == c["id"] for e in eps):
+        if rehacer:
+            eps = [e for e in eps if e["id"] != c["id"]]          # se vuelve a armar con los datos nuevos
+        else:
+            for e in eps:
+                if e["id"] == c["id"]:
+                    e["descripcion"] = c["descripcion"]
+        r = os.path.join(AQUI, "episodios.csv")
+        with open(r + ".tmp", "w", newline="", encoding="utf-8") as f:
+            w = csv.DictWriter(f, fieldnames=campos_ep)
+            w.writeheader()
+            w.writerows(eps)
+        os.replace(r + ".tmp", r)
+        if rehacer:
+            threading.Thread(target=aprendizaje.actualizar, daemon=True).start()
+    return {"id": c["id"], "cambios": list(cambios), "reaprende": rehacer}
+
+
 TIPOS = {".html": "text/html; charset=utf-8", ".js": "application/javascript",
          ".json": "application/json", ".webmanifest": "application/manifest+json",
          ".png": "image/png", ".svg": "image/svg+xml", ".jpg": "image/jpeg"}
@@ -281,6 +326,8 @@ class H(BaseHTTPRequestHandler):
                 open(os.path.join(FOTOS, nombre), "wb").write(jpeg)
                 est = estimar(jpeg)
                 return self.responder({"foto": nombre, **est})
+            if self.path == "/api/comida/editar":
+                return self.responder(editar_comida(datos))
             if self.path == "/api/comida":
                 return self.responder(guardar_comida(datos))
             if self.path == "/api/perfil":
