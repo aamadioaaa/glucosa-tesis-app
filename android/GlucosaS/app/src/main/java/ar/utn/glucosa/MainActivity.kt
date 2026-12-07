@@ -50,7 +50,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Lectura.cargar(this)
-        if (ServicioPasos.activo(this) && androidx.core.content.ContextCompat.checkSelfPermission(
+        if ((ServicioPasos.activo(this) || Alertas.config(this).activa) && androidx.core.content.ContextCompat.checkSelfPermission(
                 this, android.Manifest.permission.ACTIVITY_RECOGNITION) == android.content.pm.PackageManager.PERMISSION_GRANTED)
             try { ServicioPasos.iniciar(this) } catch (e: Exception) { }
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {

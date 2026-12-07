@@ -137,7 +137,7 @@ fun PantallaConfig() {
 
     val permisos = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
         if (res[Manifest.permission.ACTIVITY_RECOGNITION] == true) {
-            ServicioPasos.marcarActivo(ctx, true); ServicioPasos.iniciar(ctx); pasosActivo = true
+            ServicioPasos.marcarActivo(ctx, true); ServicioPasos.actualizar(ctx); pasosActivo = true
         } else Toast.makeText(ctx, "Sin permiso de actividad física no se pueden contar pasos", Toast.LENGTH_LONG).show()
     }
 
@@ -176,14 +176,16 @@ fun PantallaConfig() {
                             falta += Manifest.permission.ACTIVITY_RECOGNITION
                         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
                             falta += Manifest.permission.POST_NOTIFICATIONS
-                        if (falta.isEmpty()) { ServicioPasos.marcarActivo(ctx, true); ServicioPasos.iniciar(ctx); pasosActivo = true }
+                        if (falta.isEmpty()) { ServicioPasos.marcarActivo(ctx, true); ServicioPasos.actualizar(ctx); pasosActivo = true }
                         else permisos.launch(falta.toTypedArray())
-                    } else { ServicioPasos.marcarActivo(ctx, false); ServicioPasos.detener(ctx); pasosActivo = false }
+                    } else { ServicioPasos.marcarActivo(ctx, false); ServicioPasos.actualizar(ctx); pasosActivo = false }
                 })
             }
             Text("Usa el contador de hardware del celular (casi no gasta batería). Los pasos se mandan a la PC cada 5 min; " +
                     "si no hay conexión, se guardan y se mandan después.", color = MUDO, fontSize = 12.sp)
         }
+
+        TarjetaAlertas()
 
         if (cargado) {
             Tarjeta("😴 Horario de sueño") {
@@ -296,5 +298,64 @@ fun PantallaConfig() {
             Text("Las predicciones son una orientación para anticiparte y aprender. No las uses para decidir dosis de " +
                     "insulina ni otros tratamientos.", color = MUDO, fontSize = 13.sp)
         }
+    }
+}
+
+
+@Composable
+fun TarjetaAlertas() {
+    val ctx = LocalContext.current
+    var c by remember { mutableStateOf(Alertas.config(ctx)) }
+    fun poner(n: Alertas.Config) {
+        val cambiaServicio = n.activa != c.activa
+        c = n; Alertas.guardar(ctx, n)
+        if (cambiaServicio) ServicioPasos.actualizar(ctx)
+    }
+    val permisos = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
+        if (r.values.all { it }) poner(c.copy(activa = true))
+        else Toast.makeText(ctx, "Hacen falta los permisos de notificaciones y actividad física", Toast.LENGTH_LONG).show()
+    }
+    @Composable
+    fun Ajuste(nombre: String, valor: Int, paso: Int, rango: IntRange, alCambiar: (Int) -> Unit) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
+            Text(nombre, color = TEXTO, modifier = Modifier.weight(1f))
+            OutlinedButton(onClick = { alCambiar((valor - paso).coerceIn(rango)) }) { Text("−") }
+            Text("$valor", color = TEXTO, fontWeight = FontWeight.Bold, fontSize = 18.sp,
+                modifier = Modifier.padding(horizontal = 10.dp))
+            OutlinedButton(onClick = { alCambiar((valor + paso).coerceIn(rango)) }) { Text("+") }
+        }
+    }
+    Tarjeta("⌚ Alertas al celular y al reloj") {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Avisarme si me paso de un umbral", color = TEXTO, modifier = Modifier.weight(1f))
+            Switch(checked = c.activa, onCheckedChange = { on ->
+                if (!on) { poner(c.copy(activa = false)); return@Switch }
+                val falta = mutableListOf<String>()
+                if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+                    falta += Manifest.permission.POST_NOTIFICATIONS
+                if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACTIVITY_RECOGNITION) != PackageManager.PERMISSION_GRANTED)
+                    falta += Manifest.permission.ACTIVITY_RECOGNITION
+                if (falta.isEmpty()) poner(c.copy(activa = true)) else permisos.launch(falta.toTypedArray())
+            })
+        }
+        if (c.activa) {
+            Ajuste("Glucosa baja (mg/dL)", c.bajo, 5, 55..100) { poner(c.copy(bajo = it)) }
+            Ajuste("Glucosa alta (mg/dL)", c.alto, 10, 150..350) { poner(c.copy(alto = it)) }
+            Ajuste("Repetir cada (min)", c.repetirMin, 5, 5..60) { poner(c.copy(repetirMin = it)) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Avisar si el pronóstico a 30′ baja del umbral", color = TEXTO, modifier = Modifier.weight(1f))
+                Switch(checked = c.pronostico, onCheckedChange = { poner(c.copy(pronostico = it)) })
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Avisar si faltan datos 20 min", color = TEXTO, modifier = Modifier.weight(1f))
+                Switch(checked = c.sinDatos, onCheckedChange = { poner(c.copy(sinDatos = it)) })
+            }
+            OutlinedButton(onClick = {
+                Alertas.notificar(ctx, 199, "Prueba de alerta", "Si ves esto en el reloj, las alertas de glucosa van a llegar.")
+            }, modifier = Modifier.padding(top = 6.dp)) { Text("Enviar alerta de prueba") }
+        }
+        Text("Se revisan cada minuto. La baja se repite cada 10 min mientras siga. Para que lleguen al reloj, " +
+                "en la app del reloj (Huawei Health → tu reloj → Notificaciones) activá \"Glucosa S(t)\". " +
+                "Son un complemento: no reemplazan las alarmas de la app de Libre.", color = MUDO, fontSize = 12.sp)
     }
 }

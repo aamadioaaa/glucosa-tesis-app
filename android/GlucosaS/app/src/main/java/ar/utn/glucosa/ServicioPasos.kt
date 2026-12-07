@@ -27,6 +27,8 @@ import java.time.Instant
  * Cuenta pasos con el sensor TYPE_STEP_COUNTER del celular (contador acumulado de hardware,
  * casi sin consumo de bateria), los agrupa por minuto y los manda a la PC cada 5 minutos.
  * Si la PC no responde, los guarda y los reintenta despues.
+ * Ademas, cada minuto revisa las alertas de glucosa (Alertas.kt) si estan activadas: el mismo
+ * servicio sirve para las dos cosas y queda corriendo si cualquiera de las dos esta prendida.
  */
 class ServicioPasos : Service(), SensorEventListener {
     private val alcance = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -42,6 +44,13 @@ class ServicioPasos : Service(), SensorEventListener {
 
         fun detener(ctx: Context) {
             ctx.stopService(Intent(ctx, ServicioPasos::class.java))
+        }
+
+        /** Arranca o para el servicio segun haga falta (pasos o alertas). */
+        fun actualizar(ctx: Context) {
+            if (activo(ctx) || Alertas.config(ctx).activa) {
+                ctx.stopService(Intent(ctx, ServicioPasos::class.java)); iniciar(ctx)
+            } else detener(ctx)
         }
 
         fun activo(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("activo", false)
@@ -60,7 +69,9 @@ class ServicioPasos : Service(), SensorEventListener {
         nm.createNotificationChannel(NotificationChannel(CANAL, "Conteo de pasos", NotificationManager.IMPORTANCE_LOW))
         val noti = Notification.Builder(this, CANAL)
             .setContentTitle("Glucosa S(t)")
-            .setContentText("Contando pasos para el modelo")
+            .setContentText(listOfNotNull(if (activo(this)) "contando pasos" else null,
+                if (Alertas.config(this).activa) "alertas de glucosa activas" else null).joinToString(" · ")
+                .replaceFirstChar { it.uppercase() }.ifEmpty { "En segundo plano" })
             .setSmallIcon(android.R.drawable.ic_menu_directions)
             .setOngoing(true)
             .build()
@@ -68,13 +79,20 @@ class ServicioPasos : Service(), SensorEventListener {
         else startForeground(7, noti)
 
         sm = getSystemService(Context.SENSOR_SERVICE) as SensorManager
-        sm.getDefaultSensor(Sensor.TYPE_STEP_COUNTER)?.let {
+        if (activo(this)) sm.getDefaultSensor(Sensor.TYPE_STEP_COUNTER)?.let {
             sm.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL, 60_000_000)
+        }
+        Alertas.crearCanal(this)
+        alcance.launch {
+            while (true) {
+                try { Alertas.revisar(this@ServicioPasos) } catch (e: Exception) { }
+                delay(60_000L)
+            }
         }
         alcance.launch {
             while (true) {
                 delay(5 * 60_000L)
-                subir()
+                if (activo(this@ServicioPasos)) subir()
             }
         }
     }
@@ -83,7 +101,7 @@ class ServicioPasos : Service(), SensorEventListener {
 
     override fun onDestroy() {
         sm.unregisterListener(this)
-        alcance.launch { subir() }
+        if (activo(this)) alcance.launch { subir() }
         alcance.cancel()
         super.onDestroy()
     }

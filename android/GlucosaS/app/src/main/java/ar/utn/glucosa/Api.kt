@@ -91,6 +91,7 @@ object Api {
     suspend fun perfil(ctx: Context): JSONObject = JSONObject(pedir(ctx, "/api/perfil"))
     suspend fun guardarPerfil(ctx: Context, p: JSONObject): JSONObject = JSONObject(pedir(ctx, "/api/perfil", p))
     suspend fun ejercicio(ctx: Context, e: JSONObject): JSONObject = JSONObject(pedir(ctx, "/api/ejercicio", e))
+    suspend fun estadoHa(ctx: Context): String = pedir(ctx, "/api/ha", null, 15000)
     suspend fun caminata(ctx: Context, c: JSONObject): JSONObject = JSONObject(pedir(ctx, "/api/caminata", c, 60000))
 
     /** Direccion de la PC que respondio la ultima vez (para abrir paginas en el WebView). */
