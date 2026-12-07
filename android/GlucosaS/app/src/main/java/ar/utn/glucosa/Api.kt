@@ -132,7 +132,7 @@ data class Datos(
     val parametros: JSONObject?, val aprendizaje: JSONObject, val misComidas: List<MiComida>,
     val pasosHoy: Int, val pasosHora: List<Punto>, val ejerciciosHoy: List<JSONObject>, val dormido: Boolean,
     val modelo1: List<Punto>, val pronostico: List<Banda>, val parametros1: JSONObject?,
-    val s1: List<Punto>, val sRed: List<Banda>, val pronostico0: List<Punto>, val sFut: List<Punto>, val ejercicios: List<Ejercicio>,
+    val s1: List<Punto>, val sRed: List<Banda>, val pronostico0: List<Punto>, val sFut: List<Punto>, val ejercicios: List<Ejercicio>, val tir: JSONObject,
 ) {
     companion object {
         private fun arr(o: JSONObject, k: String): List<JSONObject> {
@@ -181,6 +181,7 @@ data class Datos(
                     val g = r.num("g"); val lo = r.num("lo"); val hi = r.num("hi")
                     if (g != null && lo != null && hi != null) Banda(tiempo(r.optString("t")), g, lo, hi) else null
                 },
+                tir = o.optJSONObject("tir") ?: JSONObject(),
                 ejercicios = arr(o, "ejercicios").map { Ejercicio(tiempo(it.optString("a")), tiempo(it.optString("b")), it.optString("act")) },
                 sFut = arr(o, "pronostico").mapNotNull { r -> r.num("s")?.let { Punto(tiempo(r.optString("t")), it) } },
                 pronostico0 = arr(o, "pronostico").mapNotNull { r -> r.num("g0")?.let { Punto(tiempo(r.optString("t")), it) } },

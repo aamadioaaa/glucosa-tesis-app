@@ -73,6 +73,10 @@
       <div class="sub" id="gt" style="text-align:center;font-size:16px;color:var(--txt)"></div>
       <div class="sub" id="gs">–</div>
     </div>
+    <div class="card" id="cT">
+      <div class="lab">Tiempo en rango (70–180)</div>
+      <div id="tirs"></div>
+    </div>
     <div class="card" id="cS">
       <div class="lab">S(t) consolidado</div>
       <div class="big" id="sv">–</div>
@@ -411,6 +415,15 @@ async function actualizar(){
   const falta = Math.max(0, 1152-n)*15/60/24;
   document.getElementById("ns").textContent = n>=1152 ? "comparable con la tesis"
       : `faltan ${falta.toFixed(1)} días para escala comparable con la tesis`;
+  const T = d.tir || {};
+  const barra = (n, m) => !m ? "" : `<div style="margin:6px 0 2px;font-size:13px;color:var(--mut)">${n} <b style="color:var(--txt);font-size:20px">${m.TIR.toFixed(0)} %</b> en rango · media ${m.media} · CV ${m.cv} %</div>
+     <div style="display:flex;height:14px;border-radius:7px;overflow:hidden">
+       <div title="bajo 70" style="width:${m.TBR}%;background:#ff5d5d"></div>
+       <div title="70-180" style="width:${m.TIR}%;background:#3fd68a"></div>
+       <div title="180-250" style="width:${Math.max(0,m.TAR-m.TAR250)}%;background:#ffb454"></div>
+       <div title="sobre 250" style="width:${m.TAR250}%;background:#e8443a"></div></div>
+     <div style="font-size:12px;color:var(--mut)">bajo ${m.TBR} % · alto ${m.TAR} % (>250: ${m.TAR250} %)</div>`;
+  document.getElementById("tirs").innerHTML = barra("Hoy", T.hoy) + barra("24 h", T["24h"]) + barra("Sensor", T.sensor);
   primera = false;
 }
 

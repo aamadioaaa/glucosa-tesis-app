@@ -26,7 +26,7 @@ PUERTO = 8766
 CAMPOS = ["id", "hora_comida_utc", "registrada_utc", "descripcion", "carbohidratos_g",
           "proteinas_g", "grasas_g", "fibra_g", "calorias_kcal", "porcion", "foto",
           "fuente", "estimacion_original", "notas", "prediccion"]
-import actividad, aprendizaje, caminatas, nutri_texto, visualizador
+import actividad, aprendizaje, caminatas, metricas, nutri_texto, visualizador
 os.makedirs(FOTOS, exist_ok=True)
 
 
@@ -129,6 +129,10 @@ def datos_completos(horas=24):
     for k in ("actual", "historial", "s", "modelo", "modelo1", "s1"):
         d[k] = [r for r in d[k] if aprendizaje._t(r["t"]).timestamp() >= desde]
     d["aprendizaje"] = aprendizaje.estado()
+    try:
+        d["tir"] = metricas.resumen()
+    except Exception:
+        d["tir"] = {}
     d["actividad"] = {**actividad.resumen_hoy(), "pasos_por_hora": actividad.pasos_por_hora(horas)}
     eps = {r["id"]: r for r in leer_csv("episodios.csv")}
     ahora = time.time()
@@ -156,6 +160,20 @@ def datos_completos(horas=24):
 FLECHA_TXT = {"1": "bajando rapido", "2": "bajando", "3": "estable", "4": "subiendo", "5": "subiendo rapido"}
 
 
+def tir_ha():
+    try:
+        r = metricas.resumen()
+    except Exception:
+        return {}
+    out = {}
+    for per in ("hoy", "24h", "7d"):
+        m = r.get(per)
+        if m:
+            out.update({f"tir_{per}": m["TIR"], f"tbr_{per}": m["TBR"], f"tar_{per}": m["TAR"],
+                        f"media_{per}": m["media"], f"cv_{per}": m["cv"]})
+    return out
+
+
 def para_home_assistant():
     """Estado plano para el sensor REST de Home Assistant (un solo pedido por minuto)."""
     act = leer_csv("linkup_actual.csv")
@@ -180,6 +198,7 @@ def para_home_assistant():
         "pronostico_120": pron(120), "pronostico_120_s0": pron(120, "p50_s0"),
         "s_futuro": pro[0].get("s_futuro") if pro else None,
         "pasos_hoy": res.get("pasos_hoy"), "dormido": res.get("dormido_ahora"),
+        **tir_ha(),
         "caminata_en_curso": viva is not None,
         "caminata_actual": viva,
         "ultima_caminata": cam[0] if cam else None,

@@ -35,3 +35,4 @@ android/GlucosaS/app/build/
 *.keystore
 *.jks
 servidor/ha_config.json
+logs/

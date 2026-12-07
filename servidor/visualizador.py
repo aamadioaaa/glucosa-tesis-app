@@ -62,7 +62,12 @@ def datos():
                         "act": r.get("actividad", ""), "kcal": num(r.get("kcal"))})
         except (KeyError, ValueError):
             pass
-    return {"ejercicios": ejs, "s1": s1, "s_red": sred, "modelo1": mod1, "pronostico": pro, "parametros1": par1,
+    try:
+        import metricas
+        tir = metricas.resumen()
+    except Exception:
+        tir = {}
+    return {"tir": tir, "ejercicios": ejs, "s1": s1, "s_red": sred, "modelo1": mod1, "pronostico": pro, "parametros1": par1,
             "actual": act, "historial": his, "s": s, "consolidado": cons, "eventos": ev,
             "modelo": mod, "parametros": par,
             "comidas": [{"t": r["hora_comida_utc"], "d": r["descripcion"], "hc": num(r["carbohidratos_g"]),
