@@ -107,6 +107,26 @@ fun PantallaComer(alGuardar: () -> Unit) {
     var ocupado by remember { mutableStateOf(false) }
     var pred by remember { mutableStateOf<Prediccion?>(null) }
     var caminata by remember { mutableDoubleStateOf(0.0) }
+    var frecuentes by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var recargarFrec by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    val scroll = rememberScrollState()
+    androidx.compose.runtime.LaunchedEffect(recargarFrec) {
+        try {
+            val a = Api.frecuentes(ctx).optJSONArray("comidas")
+            frecuentes = if (a == null) emptyList() else (0 until a.length()).map { a.getJSONObject(it) }
+        } catch (_: Exception) { }
+    }
+
+    /** Copia una comida anterior al formulario (valores tal como se comió la última vez). */
+    fun repetir(r: JSONObject) {
+        fun f(k: String) = r.num(k)?.let { if (it % 1.0 == 0.0) "%.0f".format(it) else "%.1f".format(it) } ?: ""
+        desc = r.optString("descripcion"); hc = f("carbohidratos_g"); prot = f("proteinas_g")
+        gras = f("grasas_g"); fib = f("fibra_g"); kcal = f("calorias_kcal")
+        foto = null; fotoServidor = ""; estimacion = null; fuente = "repetida"
+        porcion = 1.0; hora = System.currentTimeMillis(); pred = null
+        aviso = "Copiada de la última vez. Revisá la hora y la porción y tocá Guardar."
+        alcance.launch { scroll.animateScrollTo(scroll.maxValue) }
+    }
 
     fun cargar(r: JSONObject) {
         fuente = r.optString("fuente", "manual")
@@ -153,7 +173,7 @@ fun PantallaComer(alGuardar: () -> Unit) {
         }
     }
 
-    Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 8.dp)) {
+    Column(Modifier.verticalScroll(scroll).padding(vertical = 8.dp)) {
         Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Button(onClick = { camara.launch(uriCamara) }, modifier = Modifier.weight(2f).height(58.dp),
                 shape = RoundedCornerShape(16.dp), colors = ButtonDefaults.buttonColors(containerColor = ROJO)) {
@@ -161,6 +181,19 @@ fun PantallaComer(alGuardar: () -> Unit) {
             }
             OutlinedButton(onClick = { galeria.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                 modifier = Modifier.weight(1f).height(58.dp), shape = RoundedCornerShape(16.dp)) { Text("🖼️ Galería") }
+        }
+        if (frecuentes.isNotEmpty()) Tarjeta("🔁 Repetir una comida") {
+            frecuentes.take(8).forEach { r ->
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 3.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Text(r.optString("descripcion"), color = TEXTO, fontSize = 15.sp, maxLines = 2)
+                        val hcTxt = r.num("carbohidratos_g")?.let { "%.0f g HC".format(it) } ?: "sin HC"
+                        val veces = r.optInt("veces", 1)
+                        Text(hcTxt + (if (veces > 1) " · $veces veces" else ""), color = MUDO, fontSize = 12.sp)
+                    }
+                    OutlinedButton(onClick = { repetir(r) }, enabled = !ocupado) { Text("Repetir") }
+                }
+            }
         }
         Tarjeta("O describila") {
             OutlinedTextField(texto, { texto = it }, Modifier.fillMaxWidth(),
@@ -253,7 +286,8 @@ fun PantallaComer(alGuardar: () -> Unit) {
                         Toast.makeText(ctx, "Comida guardada. En 2 h la uso para aprender.", Toast.LENGTH_LONG).show()
                         texto = ""; desc = ""; hc = ""; prot = ""; gras = ""; fib = ""; kcal = ""
                         foto = null; fotoServidor = ""; aviso = null; pred = null; estimacion = null
-                        porcion = 1.0; hora = System.currentTimeMillis(); caminata = 0.0
+                        porcion = 1.0; hora = System.currentTimeMillis(); caminata = 0.0; fuente = "manual"
+                        recargarFrec++
                         alGuardar()
                     } catch (e: Exception) { aviso = "No se pudo guardar: ${e.message}" }
                     ocupado = false

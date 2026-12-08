@@ -90,6 +90,7 @@ object Api {
     suspend fun predecir(ctx: Context, macros: JSONObject): Prediccion =
         Prediccion.de(JSONObject(pedir(ctx, "/api/predecir", macros, 60000)))
     suspend fun guardar(ctx: Context, comida: JSONObject): JSONObject = JSONObject(pedir(ctx, "/api/comida", comida))
+    suspend fun frecuentes(ctx: Context): JSONObject = JSONObject(pedir(ctx, "/api/comidas/frecuentes", null, 15000))
     suspend fun editarComida(ctx: Context, cambios: JSONObject): JSONObject = JSONObject(pedir(ctx, "/api/comida/editar", cambios))
     suspend fun perfil(ctx: Context): JSONObject = JSONObject(pedir(ctx, "/api/perfil"))
     suspend fun guardarPerfil(ctx: Context, p: JSONObject): JSONObject = JSONObject(pedir(ctx, "/api/perfil", p))

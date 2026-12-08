@@ -242,6 +242,30 @@ def guardar_comida(d):
     return fila
 
 
+def comidas_frecuentes(n=12):
+    """Comidas ya registradas para repetir: una por descripcion (los valores de la ultima vez,
+    tal como se comieron), ordenadas por cuantas veces se repitio y por la mas reciente."""
+    grupos = {}
+    for f in leer_csv("comidas.csv"):
+        d = (f.get("descripcion") or "").strip()
+        if not d:
+            continue
+        k = " ".join(d.lower().split())
+        g = grupos.setdefault(k, {"veces": 0})
+        g["veces"] += 1
+        if f.get("hora_comida_utc", "") >= g.get("ultima_utc", ""):
+            def num(c):
+                try:
+                    return round(float(f.get(c) or ""), 1)
+                except ValueError:
+                    return None
+            g.update(descripcion=d, ultima_utc=f.get("hora_comida_utc", ""),
+                     carbohidratos_g=num("carbohidratos_g"), proteinas_g=num("proteinas_g"),
+                     grasas_g=num("grasas_g"), fibra_g=num("fibra_g"), calorias_kcal=num("calorias_kcal"))
+    orden = sorted(grupos.values(), key=lambda g: (g["veces"], g["ultima_utc"]), reverse=True)
+    return {"comidas": orden[:n]}
+
+
 EDITABLES = ["hora_comida_utc", "descripcion", "carbohidratos_g", "proteinas_g", "grasas_g", "fibra_g",
              "calorias_kcal", "porcion", "notas"]
 
@@ -324,6 +348,8 @@ class H(BaseHTTPRequestHandler):
             return self.responder(datos_completos(float(q.get("horas", 24))))
         if ruta == "/api/ha":
             return self.responder(para_home_assistant())
+        if ruta == "/api/comidas/frecuentes":
+            return self.responder(comidas_frecuentes())
         if ruta == "/api/caminatas":
             return self.responder(caminatas.lista())
         if ruta == "/api/caminata":
