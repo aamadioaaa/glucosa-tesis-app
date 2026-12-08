@@ -328,7 +328,8 @@ fun TarjetaPrediccion(p: Prediccion) {
                 val e = esc.getJSONObject(i)
                 val sel = e.optBoolean("elegido")
                 Text((if (sel) "▶ " else "   ") + "${e.optString("nombre")}: pico ${e.optInt("pico_mg_dl")} mg/dL a los ${e.optInt("pico_min")}′" +
-                        (if (e.optInt("min_sobre_180") > 0) " · ${e.optInt("min_sobre_180")}′ sobre 180" else ""),
+                        (if (e.optInt("min_sobre_180") > 0) " · ${e.optInt("min_sobre_180")}′ sobre 180" else "") +
+                        (if (e.optString("fuente").isNotBlank()) " (${e.optString("fuente")})" else ""),
                     color = if (sel) VERDE else TEXTO, fontSize = 13.sp,
                     fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal)
             }

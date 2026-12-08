@@ -141,6 +141,11 @@ def datos_completos(horas=24):
         d[k] = [r for r in d[k] if aprendizaje._t(r["t"]).timestamp() >= desde]
     d["aprendizaje"] = aprendizaje.estado()
     try:
+        import aprendizaje_ejercicio
+        d["aprendizaje_ejercicio"] = aprendizaje_ejercicio.resumen()
+    except Exception:
+        d["aprendizaje_ejercicio"] = {}
+    try:
         d["tir"] = metricas.resumen()
     except Exception:
         d["tir"] = {}

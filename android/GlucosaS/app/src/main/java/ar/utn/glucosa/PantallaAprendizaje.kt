@@ -79,6 +79,7 @@ fun PantallaAprendizaje() {
                     "a partir de ~10 comidas la corrección empieza a pesar y con ~40 la predicción es tuya.",
                 color = MUDO, fontSize = 12.sp)
         }
+        TarjetaEjercicioAprendido(d.aprendizajeEj)
         d.misComidas.forEach { c ->
             Tarjeta(c.desc.ifBlank { "(sin descripción)" }) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -170,4 +171,46 @@ fun DialogoEditarComida(c: MiComida, alCerrar: () -> Unit, alGuardar: (JSONObjec
         },
         dismissButton = { TextButton(onClick = alCerrar) { Text("Cancelar") } },
     )
+}
+
+
+/** Lo aprendido del ejercicio: efecto neto (sin las comidas mezcladas) de caminata y pesas. */
+@Composable
+fun TarjetaEjercicioAprendido(e: JSONObject) {
+    val tipos = e.optJSONObject("tipos") ?: return
+    val tMin = e.optJSONArray("t_min") ?: return
+    Tarjeta("🏃 Lo que aprendió del ejercicio") {
+        val series = mutableListOf<Serie>()
+        val leyenda = mutableListOf<Pair<androidx.compose.ui.graphics.Color, String>>()
+        for ((tp, nombre, color) in listOf(Triple("caminata", "Caminata", VERDE), Triple("pesas", "Pesas", NARANJA))) {
+            val i = tipos.optJSONObject(tp) ?: continue
+            val n = i.optInt("n")
+            if (n == 0) {
+                Text("$nombre: todavía sin sesiones aprendidas", color = MUDO, fontSize = 13.sp)
+                continue
+            }
+            fun signo(v: Double) = (if (v > 0) "+" else "") + "%.0f".format(v)
+            Text("$nombre: $n sesión(es) de ~${i.optDouble("minutos_medio").toInt()}′", color = color,
+                fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
+            Text("En promedio ${signo(i.optDouble("cambio_fin"))} mg/dL al terminar · ${signo(i.optDouble("cambio_30"))} a los 30′ · " +
+                    "${signo(i.optDouble("cambio_60"))} a la hora", color = TEXTO, fontSize = 13.sp)
+            if (i.optInt("n_mezcladas") > 0)
+                Text("${i.optInt("n_mezcladas")} de $n mezcladas con comidas (ya descontadas)", color = MUDO, fontSize = 12.sp)
+            val neto = i.optJSONArray("neto_medio")
+            if (neto != null) {
+                series += Serie((0 until minOf(neto.length(), tMin.length())).map {
+                    Punto(tMin.optLong(it) * 60_000, neto.optDouble(it))
+                }, color, 2.5f)
+                leyenda += color to nombre.lowercase()
+            }
+        }
+        if (series.isNotEmpty()) {
+            Grafico(series, lineasH = listOf(0.0 to TEXTO.copy(alpha = 0.35f)),
+                etiquetaX = { "${if (it >= 0) "+" else ""}${it / 60_000}′" }, alto = 160.dp)
+            Leyenda(leyenda)
+            Text("Cambio neto de la glucosa desde que empezás (sin lo que aportan las comidas). " +
+                    "Se usa en los escenarios de “caminando” y “con pesas” al predecir una comida.",
+                color = MUDO, fontSize = 12.sp)
+        }
+    }
 }

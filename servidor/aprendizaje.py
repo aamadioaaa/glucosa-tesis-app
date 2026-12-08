@@ -15,7 +15,9 @@ despues), ejercicio o el fenomeno del alba, el episodio queda marcado como "mezc
 contexto. El a priori de cada episodio suma por superposicion la curva de las otras comidas
 (corridas en el tiempo) y la red recibe sus carbohidratos (hc_otras_pre / hc_otras_post), asi
 no se le atribuye a una comida la subida de otra. Al predecir se suman las comidas previas
-todavia activas y se arman escenarios (sin moverse / caminando 15' / 30').
+todavia activas y se arman escenarios (sin moverse / caminando 15' / 30' / con pesas).
+El ejercicio se aprende aparte (aprendizaje_ejercicio.py, caminata y pesas por separado): su
+efecto se resta de cada comida antes de aprender y se suma en los escenarios.
 
 Prediccion = A PRIORI generico + CORRECCION aprendida:
   * a priori : curva gamma dG(t) = A (t/tp) e^(1 - t/tp), con A ~ 1,5 mg/dL por g de
@@ -56,10 +58,11 @@ N_RED = 5
 K_PARECIDAS = 3
 FEATS = ["carbohidratos_g", "proteinas_g", "grasas_g", "fibra_g", "calorias_kcal",
          "hora_sen", "hora_cos", "g0", "pendiente_pre", "s0",
-         "pasos_pre", "pasos_post", "met_min_post", "horas_despierto",
+         "pasos_pre", "pasos_post", "met_caminata_post", "met_pesas_post", "horas_despierto",
          "hc_otras_pre", "hc_otras_post"]
-ESCALA = np.array([50, 25, 20, 8, 500, 1, 1, 50, 1, 0.3, 1000, 2000, 60, 5, 30, 30], dtype=np.float32)
-CENTRO = np.array([40, 20, 15, 4, 450, 0, 0, 130, 0, 0, 0, 1500, 30, 8, 0, 0], dtype=np.float32)
+ESCALA = np.array([50, 25, 20, 8, 500, 1, 1, 50, 1, 0.3, 1000, 2000, 60, 100, 5, 30, 30], dtype=np.float32)
+CENTRO = np.array([40, 20, 15, 4, 450, 0, 0, 130, 0, 0, 0, 1500, 20, 0, 8, 0, 0], dtype=np.float32)
+MARCA_FORMATO = "met_pesas_post"                      # si episodios.csv no la tiene, se rehace
 R_EVENTOS = os.path.join(AQUI, "eventos_registro.csv")
 PASOS_POR_MIN_CAMINATA = 100
 MET_CAMINATA = actividad.ACTIVIDADES["caminar a paso ligero"]
@@ -198,15 +201,23 @@ def caracteristicas(macros, t0, ts, g, futuro=False, otras=None):
              hora_cos=float(np.cos(ang)), g0=g0, pendiente_pre=pend, s0=s_en(t0))
     t1 = t0 + VENTANA_MIN * 60
     x["pasos_pre"] = float(actividad.pasos_en(t0 - 1800, t0))
-    x["met_min_post"] = float(actividad.met_minutos(t0, t1))
     x["horas_despierto"] = float(actividad.horas_despierto(t0))
+    x["met_caminata_post"] = x["met_pesas_post"] = 0.0
     if futuro:
-        cam = _f(macros.get("caminata_min"))
-        x["pasos_post"] = cam * PASOS_POR_MIN_CAMINATA
-        x["met_min_post"] += cam * (MET_CAMINATA - 1)
+        # al predecir, el ejercicio NO entra por la red: se suma aparte su efecto aprendido
+        # (aprendizaje_ejercicio), para poder armar escenarios con y sin moverse
+        x["pasos_post"] = 0.0
     else:
+        import aprendizaje_ejercicio as E
+        for a, b, met, act, origen in actividad.ejercicios_en(t0, t1):
+            mm = max(0.0, met - 1) * max(0.0, min(b, t1) - max(a, t0)) / 60
+            if E.tipo_de(act) == "pesas":
+                x["met_pesas_post"] += mm
+            else:
+                x["met_caminata_post"] += mm
         x["pasos_post"] = float(actividad.pasos_en(t0, t1))
-        x["met_min_post"] = max(x["met_min_post"], x["pasos_post"] / PASOS_POR_MIN_CAMINATA * (MET_CAMINATA - 1))
+        x["met_caminata_post"] = max(x["met_caminata_post"],
+                                     x["pasos_post"] / PASOS_POR_MIN_CAMINATA * (MET_CAMINATA - 1))
     if not x["calorias_kcal"]:
         x["calorias_kcal"] = 4 * x["carbohidratos_g"] + 4 * x["proteinas_g"] + 9 * x["grasas_g"]
     x["hc_otras_pre"], x["hc_otras_post"] = hc_otras(otras or [])
@@ -221,8 +232,8 @@ def vec(x):
 def a_priori(x, t=None):
     t = T if t is None else np.asarray(t, dtype=float)
     hc = max(0.0, x.get("carbohidratos_g", 0.0) - x.get("fibra_g", 0.0))
-    # moverse despues de comer achica el pico (referencia generica: ~20 % con 15 min de caminata)
-    a = 1.5 * hc * float(np.exp(-x.get("met_min_post", 0.0) / 200.0))
+    # el ejercicio no va aca: se suma aparte con su efecto aprendido (aprendizaje_ejercicio)
+    a = 1.5 * hc
     tp = float(np.clip(40 + 0.6 * x.get("grasas_g", 0.0) + 0.3 * x.get("proteinas_g", 0.0), 35, 95))
     tt = np.clip(t, 0, None) / tp
     return a * tt * np.exp(1 - tt)
@@ -234,8 +245,8 @@ def construir_episodios():
     if os.path.isfile(R_EP):                           # formato viejo (sin otras comidas): rehacer
         with open(R_EP, encoding="utf-8") as f:
             cab = f.readline()
-        if "hc_otras_pre" not in cab:
-            os.replace(R_EP, R_EP.replace(".csv", "_v1.csv"))
+        if MARCA_FORMATO not in cab:
+            os.replace(R_EP, R_EP.replace(".csv", datetime.now().strftime("_viejo_%Y%m%d_%H%M%S.csv")))
     hechos = {r["id"] for r in _leer(R_EP)}
     ts, g = serie_glucosa()
     ahora = time.time()
@@ -304,8 +315,11 @@ def entrenar():
         json.dump(est, open(R_EST, "w"), indent=2)
         return est
     # a priori de cada episodio = su comida + lo que aportan las otras comidas mezcladas
+    import aprendizaje_ejercicio as E
+    est_ej = E.estado()
     P = np.array([a_priori(dict(zip(FEATS, x))) +
-                  aporte_otras(otras_comidas(_t(e["hora_comida_utc"]).timestamp(), e["id"]))
+                  aporte_otras(otras_comidas(_t(e["hora_comida_utc"]).timestamp(), e["id"])) +
+                  E.efecto_real(_t(e["hora_comida_utc"]).timestamp(), T, est_ej)
                   for e, x in zip(eps, X)], dtype=np.float32)
     est["n_mezcladas"] = sum(1 for e in eps if e.get("escenario") == "mezclada")
     R = Y - P
@@ -393,25 +407,44 @@ def predecir(macros, t0=None):
     n = est.get("n_episodios", 0)
     sig_base = np.array(est["sigma_t"]) if est.get("sigma_t") and n >= 3 else 8 + 0.25 * T
 
-    def escenario(cam):
-        m = dict(macros, caminata_min=cam)
-        x = caracteristicas(m, t0, ts, g, futuro=True, otras=otras)
-        pri = a_priori(x) + aporte_otras(otras)
-        corr, disp = _corregir(x, est)
-        return x, pri, pri + corr, np.sqrt(sig_base ** 2 + disp ** 2)
+    import aprendizaje_ejercicio as E
+    est_ej = E.estado()
+    x = caracteristicas(macros, t0, ts, g, futuro=True, otras=otras)
+    pri0 = a_priori(x) + aporte_otras(otras)
+    corr, disp = _corregir(x, est)
+    base = pri0 + corr                                  # sin ejercicio
+    sig = np.sqrt(sig_base ** 2 + disp ** 2)
+    INICIO_EJ = 10.0                                    # el ejercicio arranca 10' despues de comer
+
+    def efecto_esc(cam, pesas=0.0):
+        e = np.zeros(len(T))
+        if cam > 0:
+            e += E.efecto("caminata", cam, MET_CAMINATA, INICIO_EJ, T, est_ej)
+        if pesas > 0:
+            e += E.efecto("pesas", pesas, actividad.ACTIVIDADES["pesas intenso"], INICIO_EJ, T, est_ej)
+        return e
 
     elegida = _f(macros.get("caminata_min"))
-    x, pri, dg, sig = escenario(elegida)
+    pesas_el = _f(macros.get("pesas_min"))
+    dg = base + efecto_esc(elegida, pesas_el)
+    pri = pri0 + efecto_esc(elegida, pesas_el)
     g0 = x["g0"]
     curva = g0 + dg
     i_pico = int(np.argmax(curva))
     escenarios = []
-    for cam in sorted({0.0, 15.0, 30.0, elegida}):
-        _, _, dgc, _ = escenario(cam)
-        cc = g0 + dgc
+    opciones = [(c, 0.0) for c in sorted({0.0, 15.0, 30.0, elegida})]
+    if est_ej.get("tipos", {}).get("pesas", {}).get("n") or pesas_el:
+        opciones.append((0.0, pesas_el or 30.0))
+    n_cam = est_ej.get("tipos", {}).get("caminata", {}).get("n", 0)
+    for cam, pes in opciones:
+        cc = g0 + base + efecto_esc(cam, pes)
         k = int(np.argmax(cc))
-        escenarios.append({"nombre": "sin moverte" if cam == 0 else f"caminando {int(cam)}′ después",
-                           "caminata_min": cam, "elegido": cam == elegida,
+        nombre = ("sin moverte" if cam == 0 and pes == 0 else
+                  f"con pesas {int(pes)}′ después" if pes else f"caminando {int(cam)}′ después")
+        escenarios.append({"nombre": nombre, "caminata_min": cam, "pesas_min": pes,
+                           "elegido": cam == elegida and pes == pesas_el,
+                           "fuente": ("tus sesiones" if (pes and est_ej["tipos"]["pesas"].get("n")) or
+                                      (cam and n_cam) else "genérico") if (cam or pes) else "",
                            "pico_mg_dl": round(float(cc[k]), 0), "pico_min": int(T[k]),
                            "min_sobre_180": int(PASO_MIN * np.sum(cc > 180)),
                            "g": [round(float(v), 1) for v in cc]})
@@ -436,7 +469,7 @@ def predecir(macros, t0=None):
             "pico_mg_dl": round(float(curva[i_pico]), 0), "pico_min": int(T[i_pico]),
             "min_sobre_180": int(PASO_MIN * np.sum(curva > 180)),
             "n_episodios": n, "modo": est.get("modo", "solo a priori"),
-            "caminata_min": elegida, "met_min_post": round(x["met_min_post"], 1),
+            "caminata_min": elegida, "pesas_min": pesas_el,
             "horas_despierto": round(x["horas_despierto"], 1),
             "confianza": "baja" if n < 10 else ("media" if n < 40 else "alta"),
             "contexto": contexto(t0, otras, futuro=True), "escenarios": escenarios,
@@ -444,8 +477,15 @@ def predecir(macros, t0=None):
 
 
 def actualizar():
-    """Llamada periodica: arma episodios nuevos y, si hay, reentrena."""
+    """Llamada periodica: arma episodios nuevos (ejercicio primero) y, si hay, reentrena."""
+    import aprendizaje_ejercicio as E
+    try:
+        _, nuevos_ej = E.actualizar()
+    except Exception:
+        nuevos_ej = []
     nuevos = construir_episodios()
+    if nuevos_ej and not nuevos:                        # cambio lo aprendido del ejercicio
+        return entrenar(), []
     if nuevos or not os.path.isfile(R_EST):
         return entrenar(), nuevos
     return estado(), []
