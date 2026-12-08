@@ -74,7 +74,7 @@ def contexto(t):
     if os.path.isfile(actividad.R_PASOS):
         p = pd.read_csv(actividad.R_PASOS, parse_dates=["utc"])
         if len(p):
-            idx = ((p["utc"].astype("int64") // 10**9 - t[0]) // 60).to_numpy()
+            idx = ((p["utc"].astype("int64") // 10**9 - int(t[0])) // 60).to_numpy().astype(np.int64)
             ok = (idx >= 0) & (idx < n)
             np.add.at(pasos, idx[ok], p["pasos"].to_numpy()[ok])
     cs = np.concatenate([[0], np.cumsum(pasos)])
@@ -141,16 +141,54 @@ def predecir(redes, X, escala):
     return p.mean(0), p.std(0)
 
 
+HUECO_RED = 30    # min: para la red, los cortes de LinkUp de hasta 30 min se interpolan
+
+
+def tramos():
+    """La serie de 1 min de los ultimos dias partida en tramos: los huecos de hasta HUECO_RED min
+    se interpolan; uno mas largo empieza otro tramo. Asi un corte de LinkUp no borra lo aprendido."""
+    d = pd.read_csv(L1.R_GLU, parse_dates=["utc"]).dropna(subset=["mg_dl"])
+    s = d.drop_duplicates("utc").set_index("utc")["mg_dl"].astype(float).sort_index()
+    s.index = s.index.floor("min")
+    s = s[~s.index.duplicated(keep="last")]
+    s = s[s.index >= s.index[-1] - pd.Timedelta(minutes=L1.N_MAX)]
+    grupo = (s.index.to_series().diff() > pd.Timedelta(minutes=HUECO_RED)).cumsum().to_numpy()
+    out = []
+    for k in np.unique(grupo):
+        ss = s[grupo == k]
+        if len(ss) < 2:
+            continue
+        grilla = pd.date_range(ss.index[0], ss.index[-1], freq="1min")
+        out.append(ss.reindex(ss.index.union(grilla)).interpolate("time").reindex(grilla))
+    return out
+
+
 def ciclo(estado):
     import torch
-    serie = L1.serie_1min()
-    g, s, t, ctx, X, Y = armar(serie)
+    partes = []
+    for tr in tramos():
+        if len(tr) < HIST_G + LAT + HIST_S + FUT + LAT + 2:
+            continue                                   # tramo corto: no alcanza para un ejemplo
+        try:
+            partes.append(armar(tr))
+        except Exception:
+            continue
+    X = np.concatenate([p[4] for p in partes]) if partes else np.zeros((0, 1))
+    Y = np.concatenate([p[5] for p in partes]) if partes else np.zeros((0, 1))
+    X, Y = X[-MAX_EJEMPLOS:], Y[-MAX_EJEMPLOS:]
     n = len(X)
     if n < MIN_EJEMPLOS:
-        print(f"[{datetime.now():%H:%M}] {n} ejemplos (minimo {MIN_EJEMPLOS}): "
-              f"faltan ~{MIN_EJEMPLOS - n} min de registro continuo")
+        print(f"[{datetime.now():%H:%M}] {n} ejemplos en {len(partes)} tramo(s) (minimo {MIN_EJEMPLOS}): "
+              f"faltan ~{MIN_EJEMPLOS - n} min de registro")
         return
-    escala = float(np.std(s)) + 1e-6
+    serie = L1.serie_1min()                            # para estimar ahora: el tramo en curso
+    try:
+        g, s, t, ctx, _, _ = armar(serie)
+    except Exception:
+        g = []
+    if len(g) < HIST_G + LAT + HIST_S + 1:
+        g, s, t, ctx = None, np.concatenate([p[1] for p in partes]), None, None
+    escala = float(np.std(Y)) + 1e-6
     if estado["redes"] is None or time.time() - estado["t"] > REENTRENAR_S:
         t0 = time.time()
         corte = int(n * 0.8)
@@ -170,11 +208,15 @@ def ciclo(estado):
         estado["sigma"] = np.array(val.get("rmse_red_por_horizonte", [escala] * len(SALIDAS)))
         torch.save([r.state_dict() for r in estado["redes"]], R_RED)
         info = {"actualizado": datetime.now().isoformat(timespec="seconds"), "n_ejemplos": n,
-                "minutos_registro": len(g), "escala_S": escala, "segundos_entrenamiento": round(time.time() - t0, 1),
+                "minutos_registro": int(sum(len(p[0]) for p in partes)), "tramos": len(partes), "escala_S": escala, "segundos_entrenamiento": round(time.time() - t0, 1),
                 **{k: (round(v, 4) if isinstance(v, float) else v) for k, v in val.items()}}
         json.dump(info, open(R_EST, "w"), indent=2)
         print(f"[{datetime.now():%H:%M}] red S entrenada con {n} ejemplos en {info['segundos_entrenamiento']} s  " +
               (f"RMSE red {val['rmse_red']:.3f} | cero {val['rmse_cero']:.3f} | persistencia {val['rmse_persistencia']:.3f}" if val else ""))
+    if g is None:
+        print(f"[{datetime.now():%H:%M}] red lista ({n} ejemplos); el tramo actual es corto "
+              f"({len(serie)} min) para estimar: hace falta {HIST_G + LAT + HIST_S + 1} min seguidos")
+        return
     i = len(g) - 1
     x = features(g, s, ctx, i)[None]
     m, sd = predecir(estado["redes"], x, escala)

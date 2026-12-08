@@ -197,7 +197,37 @@ BLOQUE = pd.Timedelta(days=sdde.DIAS_BLOQUE)
 MIN_BLOQUE = 96                          # muestras de 15 min (1 dia) para confiar en la media del bloque
 
 
+# Referencia B(t): "24h" = media causal de las ultimas 24 h (nivel lento continuo);
+# "bloques" = bloques de 3 dias de la tesis (version anterior). Cambiar aca para volver atras.
+MODO_REFERENCIA = "24h"
+VENTANA_REF = pd.Timedelta(hours=24)
+MIN_REF_24H = 48                         # muestras de 15 min (12 h) para confiar en la media movil
+
+
 def referencia(g, idx=None):
+    """B(t) usado por el modelo. Con MODO_REFERENCIA = "24h": media de la glucosa de 15 min en la
+    ventana (t - 24 h, t], solo con datos pasados (causal). Si en esa ventana hay menos de 12 h de
+    datos, se usa la referencia por bloques de 3 dias."""
+    if MODO_REFERENCIA == "24h" and idx is not None:
+        try:
+            h = historia_15min()
+            media = h.rolling(VENTANA_REF).mean()
+            cuenta = h.rolling(VENTANA_REF).count()
+            media[cuenta < MIN_REF_24H] = np.nan
+            t = pd.DatetimeIndex(idx)
+            if t.tz is None and media.index.tz is not None:
+                t = t.tz_localize(media.index.tz)
+            b = media.reindex(media.index.union(t)).ffill().reindex(t).to_numpy(dtype=float)
+            if np.isfinite(b).all():
+                return b
+            bb = referencia_bloques(g, idx)
+            return np.where(np.isfinite(b), b, bb)
+        except Exception:
+            pass
+    return referencia_bloques(g, idx)
+
+
+def referencia_bloques(g, idx=None):
     """B(t) de la tesis: media de la glucosa en bloques de 3 dias, constante dentro de cada bloque.
     Los bloques se cuentan desde el primer dato del sensor (como referencia_por_bloques sobre la serie
     completa). En tiempo real el bloque en curso esta incompleto: si todavia tiene menos de 1 dia de
