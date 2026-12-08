@@ -74,12 +74,60 @@ def datos():
                          "p": num(r["proteinas_g"]), "g": num(r["grasas_g"])} for r in leer("comidas.csv")]}
 
 
+def _servidor_celular(ruta, cuerpo=None):
+    """Pasa el pedido al servidor de la app (puerto 8766), que tiene el aprendizaje de comidas.
+    Se prueba la IP de la red local primero: otro programa puede ocupar 8766 en 127.0.0.1."""
+    import socket, urllib.request
+    hosts = []
+    try:
+        k = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        k.connect(("8.8.8.8", 80))
+        hosts.append(k.getsockname()[0])
+        k.close()
+    except OSError:
+        pass
+    hosts.append("127.0.0.1")
+    ultimo = None
+    for h in hosts:
+        try:
+            req = urllib.request.Request(f"http://{h}:8766{ruta}", data=cuerpo,
+                                         headers={"Content-Type": "application/json"} if cuerpo else {})
+            return urllib.request.urlopen(req, timeout=60).read()
+        except Exception as e:
+            ultimo = e
+    return json.dumps({"error": f"no responde el servidor de la app (8766): {ultimo}"}).encode()
+
+
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
+    def do_POST(self):
+        largo = int(self.headers.get("Content-Length", 0))
+        datos = self.rfile.read(largo) if largo else b"{}"
+        if self.path.startswith("/api/predecir"):
+            cuerpo = _servidor_celular("/api/predecir", datos)
+        else:
+            cuerpo = b'{"error": "ruta desconocida"}'
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(cuerpo)
+
     def do_GET(self):
-        if self.path.startswith("/datos"):
+        if self.path.startswith("/composicion/datos"):
+            import balanza
+            sexo, edad, altura = balanza.perfil()
+            cuerpo = json.dumps({**balanza.resumen(400), "sexo": sexo, "edad": edad, "altura_cm": altura}).encode()
+            tipo = "application/json"
+        elif self.path.startswith("/composicion"):
+            cuerpo = open(os.path.join(AQUI, "composicion.html"), "rb").read()
+            tipo = "text/html; charset=utf-8"
+        elif self.path.startswith("/api/frecuentes"):
+            cuerpo = _servidor_celular("/api/comidas/frecuentes")
+            tipo = "application/json"
+        elif self.path.startswith("/datos"):
             cuerpo = json.dumps(datos()).encode()
             tipo = "application/json"
         else:

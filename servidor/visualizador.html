@@ -43,6 +43,8 @@
   button{background:var(--panel2);color:var(--mut);border:1px solid var(--line);border-radius:8px;
          padding:5px 10px;cursor:pointer;font:inherit;font-size:12px}
   button.on{color:var(--txt);border-color:var(--g2);background:#16324a}
+  select,input{background:var(--panel2);color:var(--txt);border:1px solid var(--line);border-radius:8px;
+         padding:5px 8px;font:inherit;font-size:13px}
   label.chk{color:var(--mut);font-size:12px;display:flex;align-items:center;gap:5px;cursor:pointer}
   .cv{height:280px}
   .params{display:grid;grid-template-columns:repeat(8,1fr);gap:10px;margin:4px 0 10px}
@@ -61,6 +63,7 @@
 <body>
 <header>
   <h1>Forzamiento metabólico en vivo <span>· G(t) y S(t)</span></h1>
+  <a href="/composicion" target="_blank" style="color:#8b98a8;text-decoration:none;font-size:14px;margin-right:14px">⚖️ Composición corporal</a>
   <a href="http://127.0.0.1:8766/caminatas" target="_blank" style="color:#8b98a8;text-decoration:none;font-size:14px;margin-right:14px">🚶 Caminatas</a>
   <div class="live"><div class="dot" id="dot"></div><span id="estado">conectando…</span></div>
 </header>
@@ -145,6 +148,31 @@
     <div class="phead"><h2>Eventos detectados</h2>
       <div class="leg">detector de la tesis (Sec. 3.3.6): ventanas de 2,5 h entre 08:00 y 21:30 · ΔG ≥ 20 mg/dL · Q ≥ 0,2 · alba 03:00–08:00</div></div>
     <div id="tablaEv"></div>
+  </section>
+
+  <section class="panel" id="pPron">
+    <div class="phead"><h2>🔮 Pronóstico de una comida</h2>
+      <div class="leg">elegí una comida de la lista (o escribí los valores) · usa lo aprendido de tus comidas y de tu ejercicio · experimental, no para decidir dosis</div></div>
+    <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;margin:6px 0 10px">
+      <label class="chk" style="flex-direction:column;align-items:flex-start">Comida
+        <select id="pfComida" style="min-width:320px"></select></label>
+      <label class="chk" style="flex-direction:column;align-items:flex-start">HC g<input id="pfHC" type="number" step="0.5" style="width:70px"></label>
+      <label class="chk" style="flex-direction:column;align-items:flex-start">Prot g<input id="pfP" type="number" step="0.5" style="width:70px"></label>
+      <label class="chk" style="flex-direction:column;align-items:flex-start">Grasa g<input id="pfG" type="number" step="0.5" style="width:70px"></label>
+      <label class="chk" style="flex-direction:column;align-items:flex-start">Fibra g<input id="pfF" type="number" step="0.5" style="width:70px"></label>
+      <label class="chk" style="flex-direction:column;align-items:flex-start">Porción
+        <select id="pfPor"><option value="1">todo</option><option value="0.75">3/4</option><option value="0.5">1/2</option><option value="0.25">1/4</option></select></label>
+      <label class="chk" style="flex-direction:column;align-items:flex-start">Después
+        <select id="pfCam"><option value="0">no me muevo</option><option value="15">camino 15′</option><option value="30">camino 30′</option><option value="p30">pesas 30′</option></select></label>
+      <label class="chk" style="flex-direction:column;align-items:flex-start">Cuándo
+        <select id="pfCuando"><option value="0">ahora</option><option value="30">en 30′</option><option value="60">en 1 h</option></select></label>
+      <button id="pfBtn" class="on" style="padding:8px 16px;font-size:13px">Pronosticar</button>
+      <span id="pfMsg" style="color:var(--mut);font-size:12px"></span>
+    </div>
+    <div style="display:grid;grid-template-columns:1.6fr 1fr;gap:16px">
+      <div style="height:260px"><canvas id="chPron"></canvas></div>
+      <div id="pfRes" style="font-size:13px"></div>
+    </div>
   </section>
 </main>
 <footer id="pie">Se actualiza cada 15 s · Fuente: LibreLinkUp (valor oficial Abbott) · S(t) = ṽ(t)·[0,2 + 0,8·√Ê(t)] (ec. 3.13)</footer>
@@ -428,12 +456,71 @@ async function actualizar(){
   primera = false;
 }
 
+
 document.querySelectorAll("#rango button").forEach(b=>b.onclick=()=>{
   document.querySelectorAll("#rango button").forEach(x=>x.classList.remove("on"));
   b.classList.add("on"); horas = +b.dataset.h; actualizar();
 });
 document.getElementById("verE").onchange = e => { chS.data.datasets[3].hidden = !e.target.checked; chS.update(); };
 actualizar(); setInterval(actualizar, 15000);
+
+// ---------------------------------------------------------------- pronostico de una comida
+const pf = id => document.getElementById(id);
+let pfLista = [];
+const COL_ESC = ["#ffffff", "#3fd68a", "#2bb673", "#ffb454", "#9d7bff"];
+const chPron = new Chart(pf("chPron"), {type: "line", data: {datasets: []},
+  options: {animation: false, maintainAspectRatio: false, parsing: false,
+    plugins: {legend: {labels: {color: "#8b98a8", boxWidth: 14}}},
+    scales: {x: {type: "linear", ticks: {color: "#8b98a8", callback: v => "+" + v + "′"}, grid: {color: "#2a323d"}},
+             y: {ticks: {color: "#8b98a8"}, grid: {color: "#2a323d"}, suggestedMin: 70, suggestedMax: 200}}}});
+async function pfCargarLista() {
+  try {
+    const r = await (await fetch("/api/frecuentes")).json();
+    pfLista = r.comidas || [];
+    pf("pfComida").innerHTML = '<option value="">— nueva (escribí los valores) —</option>' +
+      pfLista.map((c, i) => `<option value="${i}">${c.descripcion} · ${c.carbohidratos_g ?? "–"} g HC${c.veces > 1 ? " · " + c.veces + " veces" : ""}</option>`).join("");
+  } catch (e) { pf("pfMsg").textContent = "No pude leer la lista de comidas"; }
+}
+pf("pfComida").onchange = () => {
+  const c = pfLista[pf("pfComida").value];
+  if (!c) return;
+  pf("pfHC").value = c.carbohidratos_g ?? ""; pf("pfP").value = c.proteinas_g ?? "";
+  pf("pfG").value = c.grasas_g ?? ""; pf("pfF").value = c.fibra_g ?? "";
+};
+pf("pfBtn").onclick = async () => {
+  const por = +pf("pfPor").value, v = id => (+pf(id).value || 0) * por;
+  if (!pf("pfHC").value) { pf("pfMsg").textContent = "Elegí una comida o cargá al menos los HC"; return; }
+  const cam = pf("pfCam").value;
+  const cuerpo = {carbohidratos_g: v("pfHC"), proteinas_g: v("pfP"), grasas_g: v("pfG"), fibra_g: v("pfF"),
+    caminata_min: cam.startsWith("p") ? 0 : +cam, pesas_min: cam.startsWith("p") ? +cam.slice(1) : 0,
+    hora_comida_utc: new Date(Date.now() + 60000 * +pf("pfCuando").value).toISOString()};
+  pf("pfMsg").textContent = "calculando…";
+  try {
+    const p = await (await fetch("/api/predecir", {method: "POST", body: JSON.stringify(cuerpo)})).json();
+    if (p.error) { pf("pfMsg").textContent = p.error; return; }
+    pf("pfMsg").textContent = "";
+    const pts = arr => p.t_min.map((t, i) => ({x: t, y: arr[i]}));
+    const ds = [
+      {label: "banda 80 %", data: pts(p.lo), borderWidth: 0, pointRadius: 0, fill: false},
+      {label: "banda", data: pts(p.hi), borderWidth: 0, pointRadius: 0, fill: "-1", backgroundColor: "rgba(157,123,255,.18)"}];
+    (p.escenarios || []).forEach((e, k) => ds.push({label: e.nombre, data: pts(e.g), pointRadius: 0,
+      borderColor: e.elegido ? "#9d7bff" : COL_ESC[k % COL_ESC.length], borderWidth: e.elegido ? 3 : 1.5,
+      borderDash: e.elegido ? [] : [5, 4]}));
+    ds.push({label: "180", data: [{x: 0, y: 180}, {x: 120, y: 180}], borderColor: "rgba(255,180,84,.6)", borderWidth: 1, pointRadius: 0});
+    ds.push({label: "70", data: [{x: 0, y: 70}, {x: 120, y: 70}], borderColor: "rgba(255,93,93,.6)", borderWidth: 1, pointRadius: 0});
+    chPron.data.datasets = ds;
+    chPron.options.plugins.legend.labels.filter = it => !["banda 80 %", "banda", "180", "70"].includes(it.text);
+    chPron.update();
+    const filas = (p.escenarios || []).map(e => `<tr style="${e.elegido ? "color:#9d7bff;font-weight:600" : ""}">
+      <td>${e.elegido ? "▶ " : ""}${e.nombre}</td><td>${e.pico_mg_dl}</td><td>${e.pico_min}′</td>
+      <td>${e.min_sobre_180 || 0}′</td><td style="color:var(--mut)">${e.fuente || ""}</td></tr>`).join("");
+    pf("pfRes").innerHTML = `<div>Partís de <b>${p.g0}</b> mg/dL · aprendido de ${p.n_episodios} comida(s) · confianza ${p.confianza}</div>
+      ${(p.contexto || []).length ? `<div style="color:#9d7bff;margin-top:6px">🔀 Se suma a lo que ya estaba en curso:<br>${p.contexto.map(c => "• " + c).join("<br>")}</div>` : ""}
+      <table style="margin-top:8px"><tr><th>Escenario</th><th>Pico</th><th>a los</th><th>&gt;180</th><th></th></tr>${filas}</table>
+      ${(p.parecidas || []).length ? `<div style="color:var(--mut);margin-top:6px">Parecidas: ${p.parecidas.map(q => q.descripcion).join(", ")}</div>` : ""}`;
+  } catch (e) { pf("pfMsg").textContent = "Error: " + e; }
+};
+pfCargarLista();
 </script>
 </body>
 </html>
