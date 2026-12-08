@@ -98,6 +98,8 @@ object Api {
     suspend fun estadoHa(ctx: Context): String = pedir(ctx, "/api/ha", null, 15000)
     suspend fun caminata(ctx: Context, c: JSONObject): JSONObject = JSONObject(pedir(ctx, "/api/caminata", c, 60000))
     suspend fun nfc(ctx: Context, d: JSONObject): JSONObject = JSONObject(pedir(ctx, "/api/nfc", d, 60000))
+    suspend fun balanza(ctx: Context, d: JSONObject): JSONObject = JSONObject(pedir(ctx, "/api/balanza", d, 30000))
+    suspend fun balanzaResumen(ctx: Context): JSONObject = JSONObject(pedir(ctx, "/api/balanza", null, 15000))
 
     /** Direccion de la PC que respondio la ultima vez (para abrir paginas en el WebView). */
     /** Con el wifi de casa, pide a la PC su dirección de Tailscale y la guarda como "fuera de casa".
@@ -138,7 +140,7 @@ data class ComidaMarca(val t: Long, val desc: String, val hc: Double?)
 data class MiComida(val id: String, val t: Long, val desc: String, val hc: String, val p: String, val g: String,
                     val fibra: String, val kcal: String,
                     val faltaMin: Int, val estado: String, val g0: Double?, val realDg: List<Double>?,
-                    val predG: List<Double>?)
+                    val predG: List<Double>?, val contexto: String = "", val escenario: String = "")
 
 data class Datos(
     val actual: List<Punto>, val tendencia: String, val historial: List<Punto>,
@@ -185,7 +187,8 @@ data class Datos(
                         it.optString("hc"), it.optString("p"), it.optString("g"),
                         it.optString("fibra"), it.optString("kcal"), it.optInt("falta_min"),
                         it.optString("estado"), it.num("g0"), lista(it.optJSONArray("real_dg")),
-                        lista(it.optJSONObject("prediccion")?.optJSONArray("g")))
+                        lista(it.optJSONObject("prediccion")?.optJSONArray("g")),
+                        it.optString("contexto"), it.optString("escenario"))
                 },
                 pasosHoy = act.optInt("pasos_hoy"),
                 pasosHora = arr(act, "pasos_por_hora").map { Punto(tiempo(it.optString("t")), it.optDouble("pasos")) },

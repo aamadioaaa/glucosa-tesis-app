@@ -86,6 +86,12 @@ fun PantallaAprendizaje() {
                         color = MUDO, fontSize = 13.sp, modifier = Modifier.weight(1f))
                     OutlinedButton(onClick = { editando = c }) { Text("✏️ Editar") }
                 }
+                if (c.contexto.isNotBlank()) {
+                    Text(if (c.estado == "esperando") "🔀 Por ahora se mezcla con:" else "🔀 Escenario mezclado:",
+                        color = VIOLETA, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
+                    c.contexto.split(" | ").forEach { Text("• $it", color = TEXTO, fontSize = 13.sp) }
+                } else if (c.estado == "ok") Text("Escenario: comida sola (sin otras comidas ni ejercicio en las 2 h)",
+                    color = MUDO, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
                 when {
                     c.estado == "esperando" -> Text("⏳ Esperando la respuesta: faltan ${c.faltaMin} min", color = NARANJA, fontSize = 14.sp)
                     c.estado != "ok" -> Text("⚠️ ${c.estado} (hubo huecos en la glucosa)", color = NARANJA, fontSize = 14.sp)

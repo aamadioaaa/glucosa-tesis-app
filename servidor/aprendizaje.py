@@ -10,6 +10,13 @@ VENTANA_MIN minutos (2 h por defecto) desde la hora de la comida:
                  ejercicio en las 2 h siguientes, horas despierto (segun el horario de sueno)
     salida  y  : dG(t) = G(t) - G0 en t = 0, 5, ..., 120 min (25 puntos)
 
+Eventos que se mezclan: si en las 2 h hay otras comidas (antes, todavia en digestion, o
+despues), ejercicio o el fenomeno del alba, el episodio queda marcado como "mezclada" con su
+contexto. El a priori de cada episodio suma por superposicion la curva de las otras comidas
+(corridas en el tiempo) y la red recibe sus carbohidratos (hc_otras_pre / hc_otras_post), asi
+no se le atribuye a una comida la subida de otra. Al predecir se suman las comidas previas
+todavia activas y se arman escenarios (sin moverse / caminando 15' / 30').
+
 Prediccion = A PRIORI generico + CORRECCION aprendida:
   * a priori : curva gamma dG(t) = A (t/tp) e^(1 - t/tp), con A ~ 1,5 mg/dL por g de
                carbohidrato neto y tp mayor con grasas y proteinas. Es una referencia
@@ -49,9 +56,11 @@ N_RED = 5
 K_PARECIDAS = 3
 FEATS = ["carbohidratos_g", "proteinas_g", "grasas_g", "fibra_g", "calorias_kcal",
          "hora_sen", "hora_cos", "g0", "pendiente_pre", "s0",
-         "pasos_pre", "pasos_post", "met_min_post", "horas_despierto"]
-ESCALA = np.array([50, 25, 20, 8, 500, 1, 1, 50, 1, 0.3, 1000, 2000, 60, 5], dtype=np.float32)
-CENTRO = np.array([40, 20, 15, 4, 450, 0, 0, 130, 0, 0, 0, 1500, 30, 8], dtype=np.float32)
+         "pasos_pre", "pasos_post", "met_min_post", "horas_despierto",
+         "hc_otras_pre", "hc_otras_post"]
+ESCALA = np.array([50, 25, 20, 8, 500, 1, 1, 50, 1, 0.3, 1000, 2000, 60, 5, 30, 30], dtype=np.float32)
+CENTRO = np.array([40, 20, 15, 4, 450, 0, 0, 130, 0, 0, 0, 1500, 30, 8, 0, 0], dtype=np.float32)
+R_EVENTOS = os.path.join(AQUI, "eventos_registro.csv")
 PASOS_POR_MIN_CAMINATA = 100
 MET_CAMINATA = actividad.ACTIVIDADES["caminar a paso ligero"]
 ZONA = timedelta(hours=-3)                             # America/Argentina/Buenos_Aires
@@ -96,7 +105,79 @@ def s_en(t0):
     return float(filas[i][1]) if abs(ts[i] - t0) < 3600 else 0.0
 
 
-def caracteristicas(macros, t0, ts, g, futuro=False):
+# ---------------------------------------------------------------- eventos que se mezclan
+def otras_comidas(t0, id_excluir=None, hasta=None):
+    """Otras comidas registradas que se solapan con la ventana de esta: las de las 2 h previas
+    (todavia en digestion) y las de las 2 h siguientes. Devuelve [(dt_min, fila)] con dt
+    relativo a t0 (negativo = antes). hasta: no mirar comidas posteriores a ese instante."""
+    out = []
+    for c in _leer(R_COMIDAS):
+        if c["id"] == id_excluir or not c.get("hora_comida_utc"):
+            continue
+        t = _t(c["hora_comida_utc"]).timestamp()
+        if hasta is not None and t > hasta:
+            continue
+        dt = (t - t0) / 60
+        if -VENTANA_MIN < dt <= VENTANA_MIN:
+            out.append((dt, c))
+    return sorted(out, key=lambda e: e[0])
+
+
+def _hc_neto(c):
+    return max(0.0, _f(c.get("carbohidratos_g")) - _f(c.get("fibra_g")))
+
+
+def hc_otras(otras):
+    """Carbohidratos netos de las otras comidas, pesados por cuanto de su efecto cae en la
+    ventana: (previas, posteriores)."""
+    pre = sum(_hc_neto(c) * (1 + dt / VENTANA_MIN) for dt, c in otras if dt <= 0)
+    post = sum(_hc_neto(c) * (1 - dt / VENTANA_MIN) for dt, c in otras if dt > 0)
+    return pre, post
+
+
+def aporte_otras(otras):
+    """Superposicion: lo que las otras comidas suman a dG(t) en esta ventana segun el a priori
+    (cada una con su propia curva, corrida en el tiempo)."""
+    tot = np.zeros(len(T))
+    for dt, c in otras:
+        xc = {k: _f(c.get(k)) for k in ("carbohidratos_g", "proteinas_g", "grasas_g", "fibra_g")}
+        if dt <= 0:                    # ya estaba en curso: lo que le falta subir/bajar desde t0
+            tot += a_priori(xc, T - dt) - a_priori(xc, np.array([-dt]))[0]
+        else:                          # empieza despues: se suma desde su hora
+            tot += np.where(T >= dt, a_priori(xc, np.clip(T - dt, 0, None)), 0.0)
+    return tot
+
+
+def _hhmm(t):
+    return (datetime.fromtimestamp(t, timezone.utc) + ZONA).strftime("%H:%M")
+
+
+def contexto(t0, otras, futuro=False):
+    """Lista legible de lo que se mezcla con esta comida en sus 2 h."""
+    txt = []
+    for dt, c in otras:
+        d = (c.get("descripcion") or "otra comida")[:40]
+        hc = _hc_neto(c)
+        if dt <= 0:
+            txt.append(f"seguía en digestión: {d} (hace {int(round(-dt))}′, {hc:.0f} g HC)")
+        else:
+            txt.append(f"otra comida a los {int(round(dt))}′: {d} ({hc:.0f} g HC)")
+    if not futuro:
+        t1 = t0 + VENTANA_MIN * 60
+        for a, b, met, act, origen in actividad.ejercicios_en(t0, t1):
+            m = (min(b, t1) - max(a, t0)) / 60
+            if m >= 3:
+                txt.append(f"{act} {int(round(m))}′ (desde el {'inicio' if a <= t0 else str(int(round((a - t0) / 60))) + '′'})")
+        for e in _leer(R_EVENTOS):
+            if e.get("tipo") == "alba" and e.get("inicio_utc") and e.get("fin_utc"):
+                a, b = _t(e["inicio_utc"]).timestamp(), _t(e["fin_utc"]).timestamp()
+                if b > t0 and a < t1:
+                    txt.append(f"fenómeno del alba ({e.get('categoria', '')})")
+                    break
+    return txt
+
+
+def caracteristicas(macros, t0, ts, g, futuro=False, otras=None):
     """Vector x para una comida a la hora t0 (epoch s) dada la serie de glucosa.
     futuro=True (prediccion antes de comer): la actividad de las 2 h siguientes sale del
     ejercicio habitual/registrado y de la caminata que se quiera simular (macros["caminata_min"])."""
@@ -128,6 +209,7 @@ def caracteristicas(macros, t0, ts, g, futuro=False):
         x["met_min_post"] = max(x["met_min_post"], x["pasos_post"] / PASOS_POR_MIN_CAMINATA * (MET_CAMINATA - 1))
     if not x["calorias_kcal"]:
         x["calorias_kcal"] = 4 * x["carbohidratos_g"] + 4 * x["proteinas_g"] + 9 * x["grasas_g"]
+    x["hc_otras_pre"], x["hc_otras_post"] = hc_otras(otras or [])
     return x
 
 
@@ -136,18 +218,24 @@ def vec(x):
 
 
 # ---------------------------------------------------------------- a priori
-def a_priori(x):
-    hc = max(0.0, x["carbohidratos_g"] - x["fibra_g"])
+def a_priori(x, t=None):
+    t = T if t is None else np.asarray(t, dtype=float)
+    hc = max(0.0, x.get("carbohidratos_g", 0.0) - x.get("fibra_g", 0.0))
     # moverse despues de comer achica el pico (referencia generica: ~20 % con 15 min de caminata)
     a = 1.5 * hc * float(np.exp(-x.get("met_min_post", 0.0) / 200.0))
-    tp = float(np.clip(40 + 0.6 * x["grasas_g"] + 0.3 * x["proteinas_g"], 35, 95))
-    tt = T / tp
+    tp = float(np.clip(40 + 0.6 * x.get("grasas_g", 0.0) + 0.3 * x.get("proteinas_g", 0.0), 35, 95))
+    tt = np.clip(t, 0, None) / tp
     return a * tt * np.exp(1 - tt)
 
 
 # ---------------------------------------------------------------- episodios
 def construir_episodios():
     """Agrega a episodios.csv las comidas cuya ventana de 2 h ya termino."""
+    if os.path.isfile(R_EP):                           # formato viejo (sin otras comidas): rehacer
+        with open(R_EP, encoding="utf-8") as f:
+            cab = f.readline()
+        if "hc_otras_pre" not in cab:
+            os.replace(R_EP, R_EP.replace(".csv", "_v1.csv"))
     hechos = {r["id"] for r in _leer(R_EP)}
     ts, g = serie_glucosa()
     ahora = time.time()
@@ -158,6 +246,7 @@ def construir_episodios():
         t0 = _t(c["hora_comida_utc"]).timestamp()
         if ahora < t0 + VENTANA_MIN * 60 + 120:
             continue                                   # todavia esperando las 2 h
+        otras = otras_comidas(t0, c["id"])
         ven = (ts >= t0 - 30 * 60) & (ts <= t0 + VENTANA_MIN * 60 + 60)
         dentro = (ts >= t0) & (ts <= t0 + VENTANA_MIN * 60)
         if dentro.sum() < COBERTURA_MIN * VENTANA_MIN or ven.sum() < 3:
@@ -166,15 +255,17 @@ def construir_episodios():
         else:
             estado = "ok"
             curva = np.interp(t0 + T * 60, ts[ven], g[ven])
-            x0 = caracteristicas(c, t0, ts, g)
+            x0 = caracteristicas(c, t0, ts, g, otras=otras)
             y = curva - x0["g0"]
-        x = caracteristicas(c, t0, ts, g)
+        x = caracteristicas(c, t0, ts, g, otras=otras)
+        ctx = contexto(t0, otras)
         fila = {"id": c["id"], "hora_comida_utc": c["hora_comida_utc"], "descripcion": c.get("descripcion", ""),
-                "estado": estado, **{k: round(v, 4) for k, v in x.items()},
+                "estado": estado, "contexto": " | ".join(ctx), "escenario": "sola" if not ctx else "mezclada",
+                **{k: round(v, 4) for k, v in x.items()},
                 **{f"dg_{int(t)}": ("" if np.isnan(v) else round(float(v), 2)) for t, v in zip(T, y)}}
         nuevos.append(fila)
     if nuevos:
-        campos = ["id", "hora_comida_utc", "descripcion", "estado"] + FEATS + [f"dg_{int(t)}" for t in T]
+        campos = ["id", "hora_comida_utc", "descripcion", "estado", "contexto", "escenario"] + FEATS + [f"dg_{int(t)}" for t in T]
         nuevo_arch = not os.path.isfile(R_EP)
         with open(R_EP, "a", newline="", encoding="utf-8") as f:
             w = csv.DictWriter(f, fieldnames=campos)
@@ -212,7 +303,11 @@ def entrenar():
         est.update(modo="solo a priori", rmse_a_priori=None, rmse_loo=None)
         json.dump(est, open(R_EST, "w"), indent=2)
         return est
-    P = np.array([a_priori(dict(zip(FEATS, x))) for x in X], dtype=np.float32)
+    # a priori de cada episodio = su comida + lo que aportan las otras comidas mezcladas
+    P = np.array([a_priori(dict(zip(FEATS, x))) +
+                  aporte_otras(otras_comidas(_t(e["hora_comida_utc"]).timestamp(), e["id"]))
+                  for e, x in zip(eps, X)], dtype=np.float32)
+    est["n_mezcladas"] = sum(1 for e in eps if e.get("escenario") == "mezclada")
     R = Y - P
     Xn = np.array([vec(dict(zip(FEATS, x))) for x in X], dtype=np.float32)
     est["rmse_a_priori"] = round(float(np.sqrt(np.mean(R ** 2))), 1)
@@ -266,45 +361,73 @@ def estado():
 
 
 # ---------------------------------------------------------------- prediccion
-def predecir(macros, t0=None):
-    """Curva esperada para una comida (antes de comer). macros: dict con *_g y calorias."""
-    t0 = time.time() if t0 is None else t0
-    ts, g = serie_glucosa()
-    x = caracteristicas(macros, t0, ts, g, futuro=True)
-    pri = a_priori(x)
-    est = estado()
+def _corregir(x, est):
+    """Correccion aprendida (media y dispersion del ensemble) para un vector x."""
     n = est.get("n_episodios", 0)
-    corr = np.zeros(len(T))
-    disp = np.zeros(len(T))
     if n >= 3 and os.path.isfile(R_RED):
         import torch
         preds = []
         for sd in torch.load(R_RED, weights_only=True):
             red = _red()
-            red.load_state_dict(sd)
+            try:
+                red.load_state_dict(sd)
+            except RuntimeError:          # red de una version con otras entradas: reentrenar
+                return np.zeros(len(T)), np.zeros(len(T))
             red.eval()
             with torch.no_grad():
                 preds.append(red(torch.tensor(vec(x)[None]))[0].numpy() * 30.0)
         preds = np.array(preds)
-        corr, disp = preds.mean(0), preds.std(0)
-    dg = pri + corr
+        return preds.mean(0), preds.std(0)
+    return np.zeros(len(T)), np.zeros(len(T))
+
+
+def predecir(macros, t0=None):
+    """Curva esperada para una comida (antes de comer). macros: dict con *_g y calorias.
+    Tiene en cuenta las comidas registradas en las 2 h previas que siguen en digestion
+    y arma escenarios posibles para lo que puede pasar despues (moverse o no)."""
+    t0 = time.time() if t0 is None else t0
+    ts, g = serie_glucosa()
+    otras = otras_comidas(t0, macros.get("id"), hasta=max(t0, time.time()))
+    otras = [(dt, c) for dt, c in otras if dt <= 0]      # lo posterior todavia no se sabe
+    est = estado()
+    n = est.get("n_episodios", 0)
     sig_base = np.array(est["sigma_t"]) if est.get("sigma_t") and n >= 3 else 8 + 0.25 * T
-    sig = np.sqrt(sig_base ** 2 + disp ** 2)
-    # comidas parecidas
+
+    def escenario(cam):
+        m = dict(macros, caminata_min=cam)
+        x = caracteristicas(m, t0, ts, g, futuro=True, otras=otras)
+        pri = a_priori(x) + aporte_otras(otras)
+        corr, disp = _corregir(x, est)
+        return x, pri, pri + corr, np.sqrt(sig_base ** 2 + disp ** 2)
+
+    elegida = _f(macros.get("caminata_min"))
+    x, pri, dg, sig = escenario(elegida)
+    g0 = x["g0"]
+    curva = g0 + dg
+    i_pico = int(np.argmax(curva))
+    escenarios = []
+    for cam in sorted({0.0, 15.0, 30.0, elegida}):
+        _, _, dgc, _ = escenario(cam)
+        cc = g0 + dgc
+        k = int(np.argmax(cc))
+        escenarios.append({"nombre": "sin moverte" if cam == 0 else f"caminando {int(cam)}′ después",
+                           "caminata_min": cam, "elegido": cam == elegida,
+                           "pico_mg_dl": round(float(cc[k]), 0), "pico_min": int(T[k]),
+                           "min_sobre_180": int(PASO_MIN * np.sum(cc > 180)),
+                           "g": [round(float(v), 1) for v in cc]})
+    # comidas parecidas (solo con las que no estuvieron mezcladas, si hay)
     eps, X, Y = episodios_validos()
     parecidas = []
     if len(eps):
         m = np.array([0, 1, 2, 3])
         d = np.sqrt((((X[:, m] - np.array([x[FEATS[j]] for j in m])) / ESCALA[m]) ** 2).sum(1))
+        d = d + np.array([0.5 if e.get("escenario") == "mezclada" else 0.0 for e in eps])
         for i in np.argsort(d)[:K_PARECIDAS]:
             parecidas.append({"descripcion": eps[i]["descripcion"], "hora": eps[i]["hora_comida_utc"],
-                              "distancia": round(float(d[i]), 2),
+                              "distancia": round(float(d[i]), 2), "contexto": eps[i].get("contexto", ""),
                               "carbohidratos_g": float(X[i, 0]), "proteinas_g": float(X[i, 1]),
                               "grasas_g": float(X[i, 2]), "g0": float(X[i, 7]),
                               "dg": [round(float(v), 1) for v in Y[i]]})
-    g0 = x["g0"]
-    curva = g0 + dg
-    i_pico = int(np.argmax(curva))
     return {"t_min": T.tolist(), "g0": round(g0, 1), "pendiente_pre": round(x["pendiente_pre"], 2),
             "g": [round(float(v), 1) for v in curva],
             "lo": [round(float(v), 1) for v in curva - 1.28 * sig],
@@ -313,9 +436,10 @@ def predecir(macros, t0=None):
             "pico_mg_dl": round(float(curva[i_pico]), 0), "pico_min": int(T[i_pico]),
             "min_sobre_180": int(PASO_MIN * np.sum(curva > 180)),
             "n_episodios": n, "modo": est.get("modo", "solo a priori"),
-            "caminata_min": _f(macros.get("caminata_min")), "met_min_post": round(x["met_min_post"], 1),
+            "caminata_min": elegida, "met_min_post": round(x["met_min_post"], 1),
             "horas_despierto": round(x["horas_despierto"], 1),
             "confianza": "baja" if n < 10 else ("media" if n < 40 else "alta"),
+            "contexto": contexto(t0, otras, futuro=True), "escenarios": escenarios,
             "parecidas": parecidas}
 
 

@@ -314,8 +314,25 @@ fun TarjetaPrediccion(p: Prediccion) {
         Spacer(Modifier.height(8.dp))
         Text("Pico esperado: ${p.pico.toInt()} mg/dL a los ${p.picoMin} min · ${p.minSobre180} min sobre 180",
             color = TEXTO, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-        val cam = p.json.optDouble("caminata_min", 0.0)
-        if (cam > 0) Text("Con caminata de ${cam.toInt()} min después de comer", color = VERDE, fontSize = 13.sp)
+        val ctx = p.json.optJSONArray("contexto")
+        if (ctx != null && ctx.length() > 0) {
+            Text("🔀 Se suma a lo que ya estaba en curso:", color = VIOLETA, fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
+            for (i in 0 until ctx.length()) Text("• ${ctx.optString(i)}", color = TEXTO, fontSize = 13.sp)
+        }
+        val esc = p.json.optJSONArray("escenarios")
+        if (esc != null && esc.length() > 1) {
+            Text("Escenarios posibles según lo que hagas después:", color = MUDO, fontSize = 12.sp,
+                modifier = Modifier.padding(top = 6.dp))
+            for (i in 0 until esc.length()) {
+                val e = esc.getJSONObject(i)
+                val sel = e.optBoolean("elegido")
+                Text((if (sel) "▶ " else "   ") + "${e.optString("nombre")}: pico ${e.optInt("pico_mg_dl")} mg/dL a los ${e.optInt("pico_min")}′" +
+                        (if (e.optInt("min_sobre_180") > 0) " · ${e.optInt("min_sobre_180")}′ sobre 180" else ""),
+                    color = if (sel) VERDE else TEXTO, fontSize = 13.sp,
+                    fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal)
+            }
+        }
         Text("Partís de ${p.g0.toInt()} mg/dL. Aprendido de ${p.nEpisodios} comida(s) · ${p.modo} · confianza ${p.confianza}",
             color = MUDO, fontSize = 12.sp)
         if (p.parecidas.isNotEmpty())

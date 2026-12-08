@@ -159,6 +159,14 @@ def datos_completos(horas=24):
                 "estado": (e["estado"] if e else "esperando"),
                 "real_dg": [float(e[f"dg_{int(t)}"]) for t in aprendizaje.T] if e and e["estado"] == "ok" else None,
                 "g0": float(e["g0"]) if e else None}
+        if e and "contexto" in e:
+            item["contexto"], item["escenario"] = e.get("contexto", ""), e.get("escenario", "")
+        else:                          # todavia en curso: lo que ya se mezclo hasta ahora
+            try:
+                ctx = aprendizaje.contexto(t0, aprendizaje.otras_comidas(t0, c["id"], hasta=ahora))
+            except Exception:
+                ctx = []
+            item["contexto"], item["escenario"] = " | ".join(ctx), ("mezclada" if ctx else "sola")
         try:
             item["prediccion"] = json.loads(c["prediccion"]) if c.get("prediccion") else None
         except ValueError:
@@ -350,6 +358,9 @@ class H(BaseHTTPRequestHandler):
             return self.responder(para_home_assistant())
         if ruta == "/api/comidas/frecuentes":
             return self.responder(comidas_frecuentes())
+        if ruta == "/api/balanza":
+            import balanza
+            return self.responder(balanza.resumen())
         if ruta == "/api/caminatas":
             return self.responder(caminatas.lista())
         if ruta == "/api/caminata":
@@ -394,6 +405,10 @@ class H(BaseHTTPRequestHandler):
                 return self.responder(caminatas.guardar(datos))
             if self.path == "/api/nfc":
                 return self.responder(nfc_libre.procesar(datos))
+            if self.path == "/api/balanza":
+                import balanza
+                n = sum(balanza.guardar_registro(r) for r in datos.get("mediciones", []))
+                return self.responder({"guardados": n, **balanza.resumen()})
             if self.path == "/api/pasos":
                 return self.responder({"guardados": actividad.registrar_pasos(datos.get("muestras", []))})
             if self.path == "/api/texto":
