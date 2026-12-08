@@ -105,7 +105,9 @@ class H(BaseHTTPRequestHandler):
     def do_POST(self):
         largo = int(self.headers.get("Content-Length", 0))
         datos = self.rfile.read(largo) if largo else b"{}"
-        if self.path.startswith("/api/predecir"):
+        if self.path.startswith("/api/predecir_ejercicio"):
+            cuerpo = _servidor_celular("/api/predecir_ejercicio", datos)
+        elif self.path.startswith("/api/predecir"):
             cuerpo = _servidor_celular("/api/predecir", datos)
         else:
             cuerpo = b'{"error": "ruta desconocida"}'

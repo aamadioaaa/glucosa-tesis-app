@@ -239,3 +239,44 @@ def actualizar():
     if nuevos or not os.path.isfile(R_EST):
         return entrenar(), nuevos
     return estado(), []
+
+
+def predecir(d, t0=None):
+    """Pronostico de 2 h de una sesion de ejercicio SIN comida nueva: lo que ya estaba en
+    digestion + el efecto aprendido del ejercicio. Misma forma que aprendizaje.predecir."""
+    t0 = time.time() if t0 is None else t0
+    ts, g = A.serie_glucosa()
+    pre = (ts >= t0 - 1800) & (ts <= t0)
+    g0 = float(np.interp(t0, ts[pre], g[pre])) if pre.sum() >= 2 else (float(g[-1]) if len(g) else 120.0)
+    otras = [(dt, c) for dt, c in A.otras_comidas(t0, hasta=max(t0, time.time())) if dt <= 0]
+    base = A.aporte_otras(otras)
+    est = estado()
+    tp = d.get("tipo", "caminata")
+    m = A._f(d.get("minutos"), 30.0)
+    met = A._f(d.get("met"), None) or (actividad.ACTIVIDADES["pesas intenso"] if tp == "pesas"
+                                       else actividad.ACTIVIDADES["caminar a paso ligero"])
+    ini = A._f(d.get("inicio_min"), 0.0)
+    info = est.get("tipos", {}).get(tp, {})
+    sig = 6 + 0.12 * A.T + (info.get("rmse_generico") or 10) * 0.5
+    opciones = [("sin ejercicio", None)]
+    for mm in sorted({15.0, 30.0, m}):
+        opciones.append((f"{'pesas' if tp == 'pesas' else 'caminata'} {int(mm)}′", mm))
+    escenarios, curva = [], None
+    for nombre, mm in opciones:
+        e = efecto(tp, mm, met, ini, A.T, est) if mm else np.zeros(len(A.T))
+        cc = g0 + base + e
+        k = int(np.argmax(cc)) if tp == "pesas" else int(np.argmin(cc))
+        sel = mm == m
+        if sel:
+            curva = cc
+        escenarios.append({"nombre": nombre, "elegido": sel, "pico_mg_dl": round(float(cc.max()), 0),
+                           "pico_min": int(A.T[int(np.argmax(cc))]), "min_mg_dl": round(float(cc.min()), 0),
+                           "min_sobre_180": int(np.sum(cc > 180)), "min_bajo_70": int(np.sum(cc < 70)),
+                           "fuente": ("tus sesiones" if info.get("n") else "genérico") if mm else "",
+                           "g": [round(float(v), 1) for v in cc]})
+    return {"t_min": A.T.tolist(), "g0": round(g0, 1), "g": [round(float(v), 1) for v in curva],
+            "lo": [round(float(v), 1) for v in curva - 1.28 * sig],
+            "hi": [round(float(v), 1) for v in curva + 1.28 * sig],
+            "escenarios": escenarios, "contexto": A.contexto(t0, otras, futuro=True),
+            "n_episodios": info.get("n", 0), "confianza": "baja" if info.get("n", 0) < 5 else "media",
+            "parecidas": [], "tipo": tp, "solo_ejercicio": True}

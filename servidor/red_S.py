@@ -181,7 +181,7 @@ def ciclo(estado):
         print(f"[{datetime.now():%H:%M}] {n} ejemplos en {len(partes)} tramo(s) (minimo {MIN_EJEMPLOS}): "
               f"faltan ~{MIN_EJEMPLOS - n} min de registro")
         return
-    serie = L1.serie_1min()                            # para estimar ahora: el tramo en curso
+    serie = tramos()[-1]                               # para estimar ahora: el tramo en curso
     try:
         g, s, t, ctx, _, _ = armar(serie)
     except Exception:

@@ -151,8 +151,8 @@
   </section>
 
   <section class="panel" id="pPron">
-    <div class="phead"><h2>🔮 Pronóstico de una comida</h2>
-      <div class="leg">elegí una comida de la lista (o escribí los valores) · usa lo aprendido de tus comidas y de tu ejercicio · experimental, no para decidir dosis</div></div>
+    <div class="phead"><h2>🔮 Pronóstico de una comida y/o ejercicio</h2>
+      <div class="leg">elegí una comida (o "sin comida") y un ejercicio · usa lo aprendido de tus comidas y de tu ejercicio · experimental, no para decidir dosis</div></div>
     <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;margin:6px 0 10px">
       <label class="chk" style="flex-direction:column;align-items:flex-start">Comida
         <select id="pfComida" style="min-width:320px"></select></label>
@@ -162,8 +162,10 @@
       <label class="chk" style="flex-direction:column;align-items:flex-start">Fibra g<input id="pfF" type="number" step="0.5" style="width:70px"></label>
       <label class="chk" style="flex-direction:column;align-items:flex-start">Porción
         <select id="pfPor"><option value="1">todo</option><option value="0.75">3/4</option><option value="0.5">1/2</option><option value="0.25">1/4</option></select></label>
-      <label class="chk" style="flex-direction:column;align-items:flex-start">Después
-        <select id="pfCam"><option value="0">no me muevo</option><option value="15">camino 15′</option><option value="30">camino 30′</option><option value="p30">pesas 30′</option></select></label>
+      <label class="chk" style="flex-direction:column;align-items:flex-start">Ejercicio
+        <select id="pfCam"><option value="0">ninguno</option><option value="15">caminata 15′</option><option value="30">caminata 30′</option>
+          <option value="45">caminata 45′</option><option value="60">caminata 60′</option>
+          <option value="p30">pesas 30′</option><option value="p45">pesas 45′</option></select></label>
       <label class="chk" style="flex-direction:column;align-items:flex-start">Cuándo
         <select id="pfCuando"><option value="0">ahora</option><option value="30">en 30′</option><option value="60">en 1 h</option></select></label>
       <button id="pfBtn" class="on" style="padding:8px 16px;font-size:13px">Pronosticar</button>
@@ -477,11 +479,12 @@ async function pfCargarLista() {
   try {
     const r = await (await fetch("/api/frecuentes")).json();
     pfLista = r.comidas || [];
-    pf("pfComida").innerHTML = '<option value="">— nueva (escribí los valores) —</option>' +
+    pf("pfComida").innerHTML = '<option value="">— nueva (escribí los valores) —</option><option value="sin">— sin comida (solo ejercicio) —</option>' +
       pfLista.map((c, i) => `<option value="${i}">${c.descripcion} · ${c.carbohidratos_g ?? "–"} g HC${c.veces > 1 ? " · " + c.veces + " veces" : ""}</option>`).join("");
   } catch (e) { pf("pfMsg").textContent = "No pude leer la lista de comidas"; }
 }
 pf("pfComida").onchange = () => {
+  if (pf("pfComida").value === "sin") { ["pfHC", "pfP", "pfG", "pfF"].forEach(k => pf(k).value = ""); return; }
   const c = pfLista[pf("pfComida").value];
   if (!c) return;
   pf("pfHC").value = c.carbohidratos_g ?? ""; pf("pfP").value = c.proteinas_g ?? "";
@@ -489,14 +492,19 @@ pf("pfComida").onchange = () => {
 };
 pf("pfBtn").onclick = async () => {
   const por = +pf("pfPor").value, v = id => (+pf(id).value || 0) * por;
-  if (!pf("pfHC").value) { pf("pfMsg").textContent = "Elegí una comida o cargá al menos los HC"; return; }
   const cam = pf("pfCam").value;
-  const cuerpo = {carbohidratos_g: v("pfHC"), proteinas_g: v("pfP"), grasas_g: v("pfG"), fibra_g: v("pfF"),
+  const soloEj = pf("pfComida").value === "sin" || (!pf("pfHC").value && cam !== "0");
+  if (!soloEj && !pf("pfHC").value) { pf("pfMsg").textContent = "Elegí una comida, cargá los HC o elegí “sin comida” y un ejercicio"; return; }
+  if (soloEj && cam === "0") { pf("pfMsg").textContent = "Sin comida, elegí un ejercicio"; return; }
+  const cuandoISO = new Date(Date.now() + 60000 * +pf("pfCuando").value).toISOString();
+  const ruta = soloEj ? "/api/predecir_ejercicio" : "/api/predecir";
+  const cuerpo = soloEj ? {tipo: cam.startsWith("p") ? "pesas" : "caminata", minutos: +cam.replace("p", ""),
+    hora_utc: cuandoISO} : {carbohidratos_g: v("pfHC"), proteinas_g: v("pfP"), grasas_g: v("pfG"), fibra_g: v("pfF"),
     caminata_min: cam.startsWith("p") ? 0 : +cam, pesas_min: cam.startsWith("p") ? +cam.slice(1) : 0,
-    hora_comida_utc: new Date(Date.now() + 60000 * +pf("pfCuando").value).toISOString()};
+    hora_comida_utc: cuandoISO};
   pf("pfMsg").textContent = "calculando…";
   try {
-    const p = await (await fetch("/api/predecir", {method: "POST", body: JSON.stringify(cuerpo)})).json();
+    const p = await (await fetch(ruta, {method: "POST", body: JSON.stringify(cuerpo)})).json();
     if (p.error) { pf("pfMsg").textContent = p.error; return; }
     pf("pfMsg").textContent = "";
     const pts = arr => p.t_min.map((t, i) => ({x: t, y: arr[i]}));
@@ -512,9 +520,9 @@ pf("pfBtn").onclick = async () => {
     chPron.options.plugins.legend.labels.filter = it => !["banda 80 %", "banda", "180", "70"].includes(it.text);
     chPron.update();
     const filas = (p.escenarios || []).map(e => `<tr style="${e.elegido ? "color:#9d7bff;font-weight:600" : ""}">
-      <td>${e.elegido ? "▶ " : ""}${e.nombre}</td><td>${e.pico_mg_dl}</td><td>${e.pico_min}′</td>
+      <td>${e.elegido ? "▶ " : ""}${e.nombre}</td><td>${e.pico_mg_dl}${e.min_mg_dl != null ? " / mín " + e.min_mg_dl : ""}</td><td>${e.pico_min}′</td>
       <td>${e.min_sobre_180 || 0}′</td><td style="color:var(--mut)">${e.fuente || ""}</td></tr>`).join("");
-    pf("pfRes").innerHTML = `<div>Partís de <b>${p.g0}</b> mg/dL · aprendido de ${p.n_episodios} comida(s) · confianza ${p.confianza}</div>
+    pf("pfRes").innerHTML = `<div>Partís de <b>${p.g0}</b> mg/dL · ${p.solo_ejercicio ? "aprendido de " + p.n_episodios + " sesión(es) de " + p.tipo : "aprendido de " + p.n_episodios + " comida(s)"} · confianza ${p.confianza}</div>
       ${(p.contexto || []).length ? `<div style="color:#9d7bff;margin-top:6px">🔀 Se suma a lo que ya estaba en curso:<br>${p.contexto.map(c => "• " + c).join("<br>")}</div>` : ""}
       <table style="margin-top:8px"><tr><th>Escenario</th><th>Pico</th><th>a los</th><th>&gt;180</th><th></th></tr>${filas}</table>
       ${(p.parecidas || []).length ? `<div style="color:var(--mut);margin-top:6px">Parecidas: ${p.parecidas.map(q => q.descripcion).join(", ")}</div>` : ""}`;

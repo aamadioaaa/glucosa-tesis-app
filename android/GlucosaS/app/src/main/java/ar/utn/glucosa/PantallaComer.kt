@@ -107,6 +107,7 @@ fun PantallaComer(alGuardar: () -> Unit) {
     var ocupado by remember { mutableStateOf(false) }
     var pred by remember { mutableStateOf<Prediccion?>(null) }
     var caminata by remember { mutableDoubleStateOf(0.0) }
+    var pesas by remember { mutableDoubleStateOf(0.0) }
     var frecuentes by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var recargarFrec by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     val scroll = rememberScrollState()
@@ -170,6 +171,7 @@ fun PantallaComer(alGuardar: () -> Unit) {
             v(kcal)?.let { put("calorias_kcal", it) }
             put("hora_comida_utc", Instant.ofEpochMilli(hora).toString())
             put("caminata_min", caminata)
+            put("pesas_min", pesas)
         }
     }
 
@@ -247,11 +249,19 @@ fun PantallaComer(alGuardar: () -> Unit) {
                 OutlinedButton(onClick = { hora = System.currentTimeMillis(); pred = null }) { Text("Ahora") }
                 OutlinedButton(onClick = { hora += 15 * 60_000; pred = null }) { Text("+15′") }
             }
-            Text("¿Caminata después de comer? (para comparar escenarios)", color = MUDO, fontSize = 12.sp,
+            Text("¿Ejercicio después de comer? (para comparar escenarios)", color = MUDO, fontSize = 12.sp,
                 modifier = Modifier.padding(top = 6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf(0.0 to "No", 10.0 to "10′", 15.0 to "15′", 30.0 to "30′").forEach { (v, t) ->
-                    FilterChip(selected = caminata == v, onClick = { caminata = v; pred = null }, label = { Text("🚶 $t") })
+                listOf(0.0 to "No", 15.0 to "15′", 30.0 to "30′", 45.0 to "45′").forEach { (v, t) ->
+                    FilterChip(selected = caminata == v && (v > 0 || pesas == 0.0),
+                        onClick = { caminata = v; if (v > 0) pesas = 0.0; pred = null },
+                        label = { Text(if (v == 0.0) "No" else "🚶 $t") })
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(30.0 to "30′", 45.0 to "45′").forEach { (v, t) ->
+                    FilterChip(selected = pesas == v, onClick = { pesas = if (pesas == v) 0.0 else v; caminata = 0.0; pred = null },
+                        label = { Text("🏋️ pesas $t") })
                 }
             }
             Spacer(Modifier.height(10.dp))
@@ -286,7 +296,7 @@ fun PantallaComer(alGuardar: () -> Unit) {
                         Toast.makeText(ctx, "Comida guardada. En 2 h la uso para aprender.", Toast.LENGTH_LONG).show()
                         texto = ""; desc = ""; hc = ""; prot = ""; gras = ""; fib = ""; kcal = ""
                         foto = null; fotoServidor = ""; aviso = null; pred = null; estimacion = null
-                        porcion = 1.0; hora = System.currentTimeMillis(); caminata = 0.0; fuente = "manual"
+                        porcion = 1.0; hora = System.currentTimeMillis(); caminata = 0.0; pesas = 0.0; fuente = "manual"
                         recargarFrec++
                         alGuardar()
                     } catch (e: Exception) { aviso = "No se pudo guardar: ${e.message}" }

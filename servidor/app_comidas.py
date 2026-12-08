@@ -418,6 +418,10 @@ class H(BaseHTTPRequestHandler):
                 return self.responder({"guardados": actividad.registrar_pasos(datos.get("muestras", []))})
             if self.path == "/api/texto":
                 return self.responder(estimar_texto(datos.get("texto", "")))
+            if self.path == "/api/predecir_ejercicio":
+                import aprendizaje_ejercicio
+                t0 = aprendizaje._t(datos["hora_utc"]).timestamp() if datos.get("hora_utc") else None
+                return self.responder(aprendizaje_ejercicio.predecir(datos, t0))
             if self.path == "/api/predecir":
                 t0 = aprendizaje._t(datos["hora_comida_utc"]).timestamp() if datos.get("hora_comida_utc") else None
                 return self.responder(aprendizaje.predecir(datos, t0))
