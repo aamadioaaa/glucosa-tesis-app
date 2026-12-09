@@ -1,6 +1,6 @@
 """
 Red profunda que estima S(t) donde todavia no se conoce: los ultimos 75 min (borde
-provisional de la ventana centrada) y los proximos 60 min. Todo a 1 MINUTO.
+provisional de la ventana centrada) y los proximos 120 min. Todo a 1 MINUTO.
 
 Aprendizaje AUTO-SUPERVISADO: cada minuto pasado del registro es un ejemplo. Con lo
 que se sabia en ese momento -> que S(t) consolidado vino despues. No necesita comidas,
@@ -12,7 +12,11 @@ aunque las usa si estan anotadas.
     * hora del dia (sen/cos), en horario de sueno o no
     * pasos de los ultimos 15 y 60 min
     * carbohidratos/proteinas/grasas anotados en las ultimas 3 h (pesados por cercania)
-  salida: S(t) en t-74, t-73, ..., t+60 min (135 valores)
+    * la curva que predijo la app de comidas: subida atribuida a lo comido y cuanto
+      espera que cambie G en +15, +30, +60 y +120 min (solo comidas ya registradas)
+    * lo mismo para el ejercicio registrado (caminata y pesas por separado, curva generica
+      de aprendizaje_ejercicio; una caminata en curso cuenta desde que se inicio)
+  salida: S(t) en t-74, t-73, ..., t+120 min (195 valores)
 
 S(t) es el de langevin_1min.py (forzamiento de la tesis escalado a 1 min) sobre el
 mismo buffer, asi la escala coincide con la que usa el pronostico de la SDDE.
@@ -37,10 +41,10 @@ R_RED = os.path.join(AQUI, "modelos", "red_S.pt")
 R_EST = os.path.join(AQUI, "modelos", "red_S_estado.json")
 R_COM = os.path.join(AQUI, "comidas.csv")
 LAT = 75          # min de S provisional al final
-FUT = 60          # min hacia adelante
+FUT = 120         # min hacia adelante (todo el horizonte del pronostico de Langevin)
 HIST_G = 120
 HIST_S = 60
-SALIDAS = np.arange(-LAT + 1, FUT + 1)                # -74 ... +60  (135)
+SALIDAS = np.arange(-LAT + 1, FUT + 1)                # -74 ... +120  (195)
 PASO_ANCLA = 1    # un ejemplo por minuto
 N_RED = 5
 MIN_EJEMPLOS = 200
@@ -62,6 +66,82 @@ def comidas():
         f = lambda k: float(r[k]) if k in r and pd.notna(r[k]) and str(r[k]) != "" else 0.0
         out.append((t, f("carbohidratos_g"), f("proteinas_g"), f("grasas_g")))
     return out
+
+
+HORIZ_COM = (15, 30, 60, 120)   # min: cuanto espera la app de comidas que cambie G desde ahora
+
+
+def curvas_comidas():
+    """(t_comida, t_registro, efecto) con efecto[m] = subida esperada a los m min de comer (mg/dL),
+    tomada de la prediccion que hizo la app al registrar la comida (sin mirar lo que paso despues).
+    Despues de 120 min el efecto se apaga linealmente en 60 min."""
+    if not os.path.isfile(R_COM):
+        return []
+    d = pd.read_csv(R_COM)
+    out = []
+    for _, r in d.iterrows():
+        try:
+            tc = pd.Timestamp(r["hora_comida_utc"]).timestamp()
+            tr = pd.Timestamp(r["registrada_utc"]).timestamp() if pd.notna(r.get("registrada_utc")) else tc
+            g = np.array(json.loads(r["prediccion"])["g"], dtype=float)
+        except Exception:
+            continue
+        e = np.convolve(np.pad(g, 7, mode="edge"), np.ones(15) / 15, mode="valid")   # media movil 15 min
+        e = e - e[0]
+        cola = e[-1] * np.linspace(1, 0, 61)[1:]
+        out.append((tc, max(tc, tr), np.concatenate([e, cola, [0.0]])))
+    return out
+
+
+def efecto_comidas(t):
+    """Por minuto: subida que la app atribuye a las comidas ya registradas, y cuanto mas
+    espera que cambie G en +15, +30 y +60 min. Solo usa comidas registradas hasta ese minuto."""
+    n = len(t)
+    ahora = np.zeros(n)
+    dif = np.zeros((n, len(HORIZ_COM)))
+    for tc, tr, e in curvas_comidas():
+        m = np.round((t - tc) / 60).astype(int)
+        ok = (t >= tr) & (m >= 0) & (m < len(e))
+        if not ok.any():
+            continue
+        ultimo = len(e) - 1
+        ea = e[np.clip(m, 0, ultimo)]
+        ahora += np.where(ok, ea, 0.0)
+        for j, k in enumerate(HORIZ_COM):
+            dif[:, j] += np.where(ok, e[np.clip(m + k, 0, ultimo)] - ea, 0.0)
+    return np.column_stack([ahora / 30, dif / 30])
+
+
+def efecto_ejercicio(t):
+    """Por minuto: efecto esperado (mg/dL) del ejercicio ya registrado que empezo antes de ese
+    minuto, y cuanto mas espera que cambie G en +15, +30 y +60 min. Caminata y pesas por
+    separado. Usa la curva GENERICA de aprendizaje_ejercicio (no la aprendida, que salio de
+    estos mismos datos). Una caminata en curso (boton iniciado) cuenta desde su inicio."""
+    import aprendizaje_ejercicio as E
+    sin_aprender = {"tipos": {}}
+    n = len(t)
+    cols = {tp: (np.zeros(n), np.zeros((n, len(HORIZ_COM)))) for tp in ("caminata", "pesas")}
+    ses = [(a, m, met, tp) for a, m, met, act, tp, _ in E.sesiones() if tp in cols]
+    try:
+        import caminatas
+        c = caminatas.en_curso()
+        if c and c.get("inicio_utc"):
+            a = pd.Timestamp(c["inicio_utc"]).timestamp()
+            ses.append((a, max(1.0, (time.time() - a) / 60), 4.3, "caminata"))
+    except Exception:
+        pass
+    for a, m, met, tp in ses:
+        rel = (t - a) / 60
+        ok = rel >= 0
+        if not ok.any():
+            continue
+        ahora, dif = cols[tp]
+        e0 = E.efecto(tp, m, met, 0.0, rel, sin_aprender)
+        ahora += np.where(ok, e0, 0.0)
+        for j, k in enumerate(HORIZ_COM):
+            dif[:, j] += np.where(ok, E.efecto(tp, m, met, 0.0, rel + k, sin_aprender) - e0, 0.0)
+    return np.column_stack([cols["caminata"][0] / 30, cols["caminata"][1] / 30,
+                            cols["pesas"][0] / 30, cols["pesas"][1] / 30])
 
 
 def contexto(t):
@@ -87,7 +167,8 @@ def contexto(t):
         w = np.where((dt >= 0) & (dt <= 180), np.exp(-np.clip(dt, 0, None) / 60), 0.0)
         mac += np.outer(w, [c, pr, gr])
     return np.column_stack([np.sin(ang), np.cos(ang), dorm, p15 / 1000, p60 / 3000,
-                            mac[:, 0] / 50, mac[:, 1] / 30, mac[:, 2] / 20]).astype(np.float32)
+                            mac[:, 0] / 50, mac[:, 1] / 30, mac[:, 2] / 20,
+                            efecto_comidas(t), efecto_ejercicio(t)]).astype(np.float32)
 
 
 def features(g, s, ctx, i):
@@ -228,13 +309,17 @@ def ciclo(estado):
 
 def main():
     estado = {"redes": None, "t": 0.0, "sigma": None}
-    print("Red que estima S(t) a 1 min: borde de 75 min + 60 min hacia adelante (cerrar para detener)")
+    codigo = os.path.getmtime(os.path.abspath(__file__))
+    print("Red que estima S(t) a 1 min: borde de 75 min + 120 min hacia adelante (cerrar para detener)")
     while True:
         try:
             ciclo(estado)
         except Exception:
             traceback.print_exc()
         time.sleep(60)
+        if os.path.getmtime(os.path.abspath(__file__)) != codigo:
+            print("cambio red_S.py: me reinicio para usar la version nueva")
+            raise SystemExit(0)
 
 
 if __name__ == "__main__":

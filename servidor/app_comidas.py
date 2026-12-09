@@ -142,6 +142,11 @@ def datos_completos(horas=24):
     d["parametros"] = d.get("parametros", [])[-3:]    # el celular usa solo la ultima calibracion
     d["aprendizaje"] = aprendizaje.estado()
     try:
+        import evaluacion
+        d["evaluacion"] = evaluacion.resumen()
+    except Exception:
+        d["evaluacion"] = {}
+    try:
         import aprendizaje_ejercicio
         d["aprendizaje_ejercicio"] = aprendizaje_ejercicio.resumen()
     except Exception:

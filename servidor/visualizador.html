@@ -106,6 +106,9 @@
         <span><i class="sw" style="background:#fff;height:2px"></i>señal 15 min (unida)</span>
         <span><i class="sw" style="background:rgba(63,214,138,.35);height:8px"></i>70–180</span>
         <span><i class="sw" style="background:#3fd68a;height:2px;border-top:2px dashed #3fd68a;background:none"></i>modelo Langevin</span>
+        <span><i class="sw" style="height:2px;border-top:2px dotted #3fd68a;background:none"></i>modelo 1 min (hasta ahora)</span>
+        <span><i class="sw" style="height:2px;border-top:2px dashed #3fd68a;background:none"></i>pronóstico modelo 15 min</span>
+        <span><i class="sw" style="height:2px;border-top:2px dotted rgba(255,255,255,.6);background:none"></i>pronóstico desde el borde (−75′)</span>
         <span><i class="sw" style="background:rgba(63,214,138,.25);height:8px"></i>banda p10–p90</span>
         <span><i class="sw" style="background:#fff"></i>modelo +2 h con S pronosticada</span>
         <span><i class="sw" style="background:#bbb"></i>pronóstico con S=0</span>
@@ -142,6 +145,13 @@
     </div>
     <div class="params" id="params"></div>
     <div style="height:170px"><canvas id="chP"></canvas></div>
+  </section>
+
+  <section class="panel">
+    <div class="phead"><h2>📏 ¿Le gana el pronóstico a copiar?</h2>
+      <div class="leg">error medio (mg/dL) de lo pronosticado contra lo que pasó · “copiar” = suponer que la glucosa se queda donde está · se recalcula cada 5 min</div>
+      <div class="tools" id="evSel"><button data-k="ultimas_24h" class="on">últimas 24 h</button><button data-k="todo">todo</button></div></div>
+    <div id="tablaEval"></div>
   </section>
 
   <section class="panel">
@@ -288,8 +298,10 @@ const chG = new Chart(document.getElementById("chG"), {
     {label:"pro lo", data:[], borderWidth:0, pointRadius:0, fill:false},
     {label:"pro hi", data:[], borderWidth:0, pointRadius:0, fill:"-1", backgroundColor:"rgba(157,123,255,.22)"},
     {label:"pronóstico", data:[], borderColor:"rgba(255,255,255,.85)", borderDash:[5,4], borderWidth:2.2, pointRadius:0},
-    {label:"modelo 1 min", data:[], borderColor:"rgba(255,255,255,.55)", borderWidth:1.2, pointRadius:0},
-    {label:"pronóstico S=0", data:[], borderColor:"rgba(200,200,200,.7)", borderDash:[2,4], borderWidth:1.5, pointRadius:0}
+    {label:"modelo 1 min", data:[], borderColor:"#3fd68a", borderDash:[2,3], borderWidth:2, pointRadius:0, tension:.3},
+    {label:"pronóstico S=0", data:[], borderColor:"rgba(200,200,200,.7)", borderDash:[2,4], borderWidth:1.5, pointRadius:0},
+    {label:"modelo 15 min: pronostico", data:[], borderColor:"#3fd68a", borderDash:[6,4], borderWidth:2, pointRadius:0, tension:.3},
+    {label:"pronostico desde el borde", data:[], borderColor:"rgba(255,255,255,.45)", borderDash:[1,3], borderWidth:1.5, pointRadius:0, tension:.3},
   ]},
   options:{maintainAspectRatio:false, animation:{duration:700}, parsing:false,
     scales:{x:ejeX, y:{grid, title:{display:true,text:"mg/dL"}}},
@@ -367,7 +379,7 @@ async function actualizar(){
   chS.data.datasets[3].data = recorte(d.s.filter(r=>r.e!=null).map(r=>({x:ms(r.t), y:r.e})));
   // misma ventana temporal en ambos graficos
   const xs = chG.data.datasets[0].data.map(p=>p.x);
-  const xf = (d.pronostico||[]).map(r=>ms(r.t));
+  const xf = (d.pronostico||[]).concat(d.pronostico15||[]).map(r=>ms(r.t));
   if(xs.length){ for(const c of [chG,chS]){ c.options.scales.x.min=Math.min(...xs); c.options.scales.x.max=Math.max(...xs, ...xf);} }
   const mod = (d.modelo||[]).filter(r=>r.g!=null);
   chG.data.datasets[2].data = recorte(mod.map(r=>({x:ms(r.t), y:r.lo})));
@@ -383,7 +395,11 @@ async function actualizar(){
   chS.data.datasets[6].data = sr.map(r=>({x:ms(r.t), y:r.hi}));
   chS.data.datasets[7].data = sr.map(r=>({x:ms(r.t), y:r.s}));
   chS.data.datasets[8].data = pro.filter(r=>r.s!=null).map(r=>({x:ms(r.t), y:r.s}));
-  chG.data.datasets[8].data = [];   // modelo de 1 min: uso interno, no se grafica
+  // modelo de 1 min en verde (punteado fino) desde donde termina el de 15 min hasta ahora
+  const finMod = mod.length ? ms(mod[mod.length-1].t) : -Infinity;
+  chG.data.datasets[8].data = (d.modelo1||[]).filter(r=>r.g!=null && ms(r.t) >= finMod).map(r=>({x:ms(r.t), y:r.g}));
+  chG.data.datasets[10].data = (d.pronostico15||[]).filter(r=>r.g!=null).map(r=>({x:ms(r.t), y:r.g}));
+  chG.data.datasets[11].data = (d.pronostico_borde||[]).filter(r=>r.g!=null).map(r=>({x:ms(r.t), y:r.g}));
   PAR = d.parametros || [];
   const P = PAR[PAR.length-1];
   const pt = (l,v,u="") => `<div class="pt"><span>${l}</span><b>${v}</b>${u?`<span>${u}</span>`:""}</div>`;
@@ -398,6 +414,7 @@ async function actualizar(){
   COMIDAS = d.comidas || [];
   EJERCICIOS = d.ejercicios || [];
   chG.update(); chS.update();
+  EVAL = d.evaluacion || {}; dibujarEval();
   const tb = document.getElementById("tablaEv");
   if(!EVENTOS.length){ tb.innerHTML = '<div class="vacio">Sin eventos en el buffer actual.</div>'; }
   else {
@@ -464,6 +481,19 @@ document.querySelectorAll("#rango button").forEach(b=>b.onclick=()=>{
   b.classList.add("on"); horas = +b.dataset.h; actualizar();
 });
 document.getElementById("verE").onchange = e => { chS.data.datasets[3].hidden = !e.target.checked; chS.update(); };
+let EVAL = {}, evK = "ultimas_24h";
+function dibujarEval(){
+  const el = document.getElementById("tablaEval"), f = EVAL[evK] || [];
+  if(!f.length){ el.innerHTML = '<div class="vacio">Todavía no hay pronósticos evaluados.</div>'; return; }
+  const c = (v, ref) => v == null ? "–" : `<span style="color:${v < ref - 0.2 ? "var(--ok)" : v > ref + 0.2 ? "var(--bad)" : "var(--txt)"}">${v.toFixed(1)}</span>`;
+  el.innerHTML = `<table><tr><th>Horizonte</th><th>Pronóstico (con red de S)</th><th>S = 0</th><th>Copiar el valor actual</th><th>Mejora sobre copiar</th><th>n</th></tr>` +
+    f.map(r => `<tr><td>+${r.h}′</td><td>${c(r.pronostico, r.copiar)}</td><td>${c(r.s0, r.copiar)}</td><td>${r.copiar.toFixed(1)}</td>
+      <td style="color:${r.mejora_pct > 0 ? "var(--ok)" : "var(--bad)"}">${r.mejora_pct > 0 ? "+" : ""}${r.mejora_pct}%</td><td style="color:var(--mut)">${r.n}</td></tr>`).join("") +
+    `</table><div style="color:var(--mut);font-size:12px;margin:6px 0">Verde = mejor que copiar · rojo = peor. Si la red de S no le gana a “S = 0”, todavía no está anticipando nada útil.</div>`;
+}
+document.querySelectorAll("#evSel button").forEach(b => b.onclick = () => {
+  document.querySelectorAll("#evSel button").forEach(x => x.classList.remove("on")); b.classList.add("on");
+  evK = b.dataset.k; dibujarEval(); });
 actualizar(); setInterval(actualizar, 15000);
 
 // ---------------------------------------------------------------- pronostico de una comida

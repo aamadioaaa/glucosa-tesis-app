@@ -99,7 +99,7 @@ class MainActivity : ComponentActivity() {
 fun App() {
     var pestana by rememberSaveable { mutableIntStateOf(0) }
     val nombres = listOf(R.drawable.ic_tab_ahora to "Ahora", R.drawable.ic_tab_comer to "Comer",
-        R.drawable.ic_tab_caminar to "Caminar", R.drawable.ic_tab_aprende to "Aprende", R.drawable.ic_tab_pc to "PC")
+        R.drawable.ic_tab_caminar to "Ejercicio", R.drawable.ic_tab_aprende to "Aprende", R.drawable.ic_tab_pc to "PC")
     Scaffold(
         containerColor = FONDO,
         bottomBar = {
@@ -127,7 +127,7 @@ fun App() {
             when (pestana) {
                 0 -> PantallaAhora()
                 1 -> PantallaComer(alGuardar = { pestana = 3 })
-                2 -> PantallaCaminatas()
+                2 -> PantallaEjercicio()
                 3 -> PantallaAprendizaje()
                 else -> PantallaConfig()
             }

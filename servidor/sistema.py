@@ -23,7 +23,9 @@ PARTES = [("LinkUp",       "capturar_linkup.py",       0),
           ("Langevin1",    "langevin_1min.py",         0),
           ("Red S",        "red_S.py",                 0),
           ("Servidor",     "app_comidas.py",           0),
-          ("Visualizador", "visualizador.py",          0)]
+          ("Visualizador", "visualizador.py",          0),
+          ("Noche",        "noche.py",                30),
+          ("Pulsera",      "pulsera_receptor.py",      0)]
 if os.path.isfile(os.path.join(AQUI, "ha_config.json")):
     PARTES.append(("HomeAssist", "enviar_home_assistant.py", 15))
 

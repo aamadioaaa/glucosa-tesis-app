@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -167,6 +168,42 @@ fun PantallaConfig() {
                 alcance.launch { cargar() }
             }, modifier = Modifier.padding(top = 6.dp)) { Text("Guardar y probar") }
             if (estado.isNotEmpty()) Text(estado, color = TEXTO, modifier = Modifier.padding(top = 6.dp))
+        }
+
+        Tarjeta("⚖️ Balanza") {
+            var estadoBal by remember { mutableStateOf("") }
+            var midiendo by remember { mutableStateOf(false) }
+            var ultimas by remember { mutableStateOf<JSONArray?>(null) }
+            suspend fun cargarBalanza() {
+                ultimas = try { Api.balanzaResumen(ctx).optJSONArray("mediciones") } catch (_: Exception) { ultimas }
+            }
+            LaunchedEffect(Unit) { cargarBalanza() }
+            fun pesar() {
+                midiendo = true
+                alcance.launch {
+                    val sexoN = if (sexo == "mujer") 2 else 1
+                    val edadN = edad.toDoubleOrNull()?.toInt() ?: 50
+                    val alturaN = altura.toDoubleOrNull()?.toInt() ?: 170
+                    estadoBal = try { Balanza.medir(ctx, sexoN, edadN, alturaN) { estadoBal = it } }
+                                catch (e: Exception) { "❌ ${e.message}" }
+                    midiendo = false
+                    cargarBalanza()
+                }
+            }
+            val permisosBt = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
+                if (res.values.all { it }) pesar()
+                else Toast.makeText(ctx, "Sin permiso de Bluetooth no se puede leer la balanza", Toast.LENGTH_LONG).show()
+            }
+            Text("Tocá \"Pesarme\" y subite descalzo. La app lee peso e impedancia de la balanza SWAN y los manda a la PC " +
+                    "(balanza.csv). Medite siempre igual: a la mañana, en ayunas y con los pies secos.", color = MUDO, fontSize = 13.sp)
+            Button(enabled = !midiendo, modifier = Modifier.fillMaxWidth().padding(top = 6.dp).height(52.dp), onClick = {
+                val req = if (Build.VERSION.SDK_INT >= 31) arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
+                          else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
+                if (req.all { androidx.core.content.ContextCompat.checkSelfPermission(ctx, it) == PackageManager.PERMISSION_GRANTED }) pesar()
+                else permisosBt.launch(req)
+            }) { Text(if (midiendo) "Midiendo…" else "Pesarme", fontWeight = FontWeight.SemiBold) }
+            if (estadoBal.isNotEmpty()) Text(estadoBal, color = TEXTO, modifier = Modifier.padding(top = 6.dp))
+            ultimas?.let { lista -> if (lista.length() > 0) TablaBalanza(lista) }
         }
 
         Tarjeta("👣 Pasos") {
@@ -362,5 +399,52 @@ fun TarjetaAlertas() {
         Text("Se revisan cada minuto. La baja se repite cada 10 min mientras siga. Para que lleguen al reloj, " +
                 "en la app del reloj (Huawei Health → tu reloj → Notificaciones) activá \"Glucosa S(t)\". " +
                 "Son un complemento: no reemplazan las alarmas de la app de Libre.", color = MUDO, fontSize = 12.sp)
+    }
+}
+
+
+/** Última medición de la balanza con los parámetros que calcula la PC, y la diferencia con la anterior. */
+@Composable
+private fun TablaBalanza(lista: JSONArray) {
+    val u = lista.getJSONObject(0)
+    val prev = if (lista.length() > 1) lista.getJSONObject(1) else null
+    @Composable fun fila(nombre: String, clave: String, unidad: String, menosEsMejor: Boolean? = null) {
+        if (!u.has(clave) || u.isNull(clave)) return
+        val v = u.optDouble(clave)
+        val txtV = if (v % 1.0 == 0.0) v.toInt().toString() else "%.1f".format(v)
+        var dif = ""
+        var colorDif = MUDO
+        if (prev != null && prev.has(clave) && !prev.isNull(clave)) {
+            val d = v - prev.optDouble(clave)
+            if (kotlin.math.abs(d) >= 0.05) {
+                dif = (if (d > 0) "+" else "") + "%.1f".format(d)
+                if (menosEsMejor != null) colorDif = if ((d < 0) == menosEsMejor) VERDE else ROJO
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+            Text(nombre, color = TEXTO, fontSize = 15.sp, modifier = Modifier.weight(1f))
+            Text("$txtV $unidad", color = TEXTO, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Text(dif, color = colorDif, fontSize = 13.sp, modifier = Modifier.width(56.dp).padding(start = 8.dp))
+        }
+    }
+    Column(Modifier.padding(top = 10.dp)) {
+        Text("Última medición: ${u.optString("fecha")}" + (prev?.let { "  (cambio vs ${it.optString("fecha")})" } ?: ""),
+            color = MUDO, fontSize = 13.sp)
+        fila("Peso", "peso_kg", "kg", true)
+        fila("IMC", "imc", "", true)
+        fila("Impedancia", "impedancia_ohm", "Ω")
+        fila("Grasa", "grasa_pct", "%", true)
+        fila("Grasa", "grasa_kg", "kg", true)
+        fila("Masa libre de grasa", "masa_libre_grasa_kg", "kg", false)
+        fila("Músculo esquelético", "musculo_kg", "kg", false)
+        fila("Índice muscular", "musculo_indice", "kg/m²", false)
+        fila("Agua corporal", "agua_l", "L")
+        fila("Agua", "agua_pct", "%")
+        Text("Calculado en la PC con ecuaciones de bioimpedancia (Sun 2003, Janssen 2000). Según la balanza: " +
+                listOfNotNull(u.optDouble("grasa_pct_balanza").takeIf { !it.isNaN() }?.let { "grasa $it %" },
+                    u.optDouble("musculo_pct_balanza").takeIf { !it.isNaN() }?.let { "músculo $it %" },
+                    u.optDouble("agua_pct_balanza").takeIf { !it.isNaN() }?.let { "agua $it %" }).joinToString(", ") +
+                ". Mirá la tendencia más que el número exacto.", color = MUDO, fontSize = 12.sp,
+            modifier = Modifier.padding(top = 6.dp))
     }
 }

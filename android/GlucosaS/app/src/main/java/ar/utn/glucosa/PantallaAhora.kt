@@ -159,20 +159,26 @@ fun PantallaAhora() {
                         // con "modelo": la señal de 15 min unida, para ver la distancia al modelo (también de 15 min)
                         if (verModelo) Serie(d.historial.filter { x0 == null || it.t >= x0 }, TEXTO.copy(alpha = 0.85f), 1.8f, conPuntos = true) else null,
                         if (verModelo) Serie(d.modelo.map { Punto(it.t, it.g) }, VERDE, 2f, punteada = true) else null,
+                        // modelo de 1 min: sigue la verde desde donde termina el de 15 min hasta ahora
+                        if (verModelo) d.modelo.maxOfOrNull { it.t }.let { fin ->
+                            Serie(d.modelo1.filter { fin == null || it.t >= fin }, VERDE, 1.5f, punteada = true) } else null,
+                        // pronostico del modelo de 15 min con la S estimada: sigue su propia trayectoria
+                        if (verModelo) Serie(d.pronostico15, VERDE, 2f, punteada = true) else null,
                         if (verModelo) Serie(d.pronostico0, MUDO.copy(alpha = 0.6f), 1.5f, punteada = true) else null,
                         Serie(d.pronostico.map { Punto(it.t, it.g) }, NEUTRO.copy(alpha = 0.75f), 2.5f, punteada = true),
                     ),
                     bandas = if (verModelo) listOf(
                         BandaSerie(d.modelo.map { it.t }, d.modelo.map { it.lo }, d.modelo.map { it.hi }, VERDE.copy(alpha = 0.16f)),
                     ) else emptyList(),
-                    xMax = d.pronostico.maxOfOrNull { it.t } ?: d.actual.maxOfOrNull { it.t },
+                    xMax = listOfNotNull(d.pronostico.maxOfOrNull { it.t },
+                        if (verModelo) d.pronostico15.maxOfOrNull { it.t } else null).maxOrNull() ?: d.actual.maxOfOrNull { it.t },
                     franjas = franjasDe(d),
                     marcas = d.comidas.map { Marca(it.t, "🍽️", it.hc?.let { h -> "${h.toInt()} g HC" } ?: "", NARANJA) },
                     xMin = x0, yMin = 40.0, rangoVerde = 70.0 to 180.0, alto = 380.dp,
                     lineasH = listOf(70.0 to ROJO.copy(alpha = 0.7f), 180.0 to NARANJA.copy(alpha = 0.7f)),
                 )
                 Leyenda(listOfNotNull(AZUL to "glucosa", NEUTRO.copy(alpha = 0.75f) to "pronóstico 2 h",
-                    if (verModelo) VERDE to "modelo 15′" else null, if (verModelo) MUDO.copy(alpha = 0.6f) to "con S=0" else null))
+                    if (verModelo) VERDE to "modelo (15′, 1′ y pronóstico 15′)" else null, if (verModelo) MUDO.copy(alpha = 0.6f) to "con S=0" else null))
                 d.pronostico.getOrNull(29)?.let { p30 ->
                     val p60 = d.pronostico.getOrNull(59) ?: d.pronostico.last()
                     val p120 = d.pronostico.last()

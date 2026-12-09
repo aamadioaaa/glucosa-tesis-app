@@ -46,7 +46,7 @@ N_MIN = 120                              # 2 h minimo para calibrar
 HUECO_MAX = 10                           # min: huecos mas largos cortan la serie
 N_ENSAYOS = 300
 HORIZONTE = 120                          # min de pronostico (2 h)
-FUT_RED = 60                             # min de S futura que estima la red
+FUT_RED = 120                            # min de S futura que estima la red (como maximo; se usa lo que traiga s_red.csv)
 N_ENS = 100
 R_GLU = os.path.join(AQUI, "linkup_actual.csv")
 R_ACT = os.path.join(AQUI, "langevin1_actual.csv")
@@ -54,6 +54,7 @@ R_PAR = os.path.join(AQUI, "langevin1_parametros.csv")
 R_PRO = os.path.join(AQUI, "langevin1_pronostico.csv")
 R_LOG = os.path.join(AQUI, "langevin1_pronosticos.csv")
 R_SRED = os.path.join(AQUI, "s_red.csv")
+R_BORDE = os.path.join(AQUI, "langevin1_borde.csv")   # pronostico desde el inicio del borde (-75 min)
 
 
 def s_red(ultimo):
@@ -65,9 +66,10 @@ def s_red(ultimo):
             return None                                   # estimacion vieja: no se usa
         v = d["s_hat"].to_numpy()
         borde = np.interp(np.arange(-74, 1), m, v)
-        futuro = np.interp(np.arange(1, FUT_RED + 1), m, v)
+        fut = int(min(FUT_RED, HORIZONTE, max(1, m.max())))      # 60 con la red vieja, 120 con la nueva
+        futuro = np.interp(np.arange(1, fut + 1), m, v)
         # mas alla de lo que estima la red, S relaja a 0 con la misma constante que la extrapolacion
-        resto = futuro[-1] * np.exp(-np.arange(1, HORIZONTE - FUT_RED + 1) / TAU_S)
+        resto = futuro[-1] * np.exp(-np.arange(1, HORIZONTE - fut + 1) / TAU_S)
         return borde, np.concatenate([futuro, resto])
     except Exception:
         return None
@@ -462,6 +464,18 @@ def ciclo(estado):
                   "p10": round(m_[h - 1], 1), "p50": round(m_[h - 1], 1), "p90": round(m_[h - 1], 1), "real": np.nan,
                   "s_futuro": nombre} for h in (15, 30, 60, 120)]
     pd.DataFrame(regs).to_csv(R_LOG, mode="a", header=not os.path.isfile(R_LOG), index=False)
+    # pronostico sobre TODA la S estimada por la red: arranca 75 min atras (inicio del borde provisional)
+    # con la glucosa real hasta ahi y sigue con la S del borde + la S futura (195 min en total)
+    try:
+        if red is not None and n > 75 + 60:
+            s_todo = np.concatenate([np.asarray(red[0], float), s_fut])        # S en t-74 ... t+HORIZONTE
+            gb = continuar(g[:-75], b[:-75], th, s_todo)
+            tb = serie.index[-75] + pd.to_timedelta(np.arange(0, len(gb)), unit="min")
+            pd.DataFrame({"utc": tb, "g": gb, "s": s_todo}).to_csv(R_BORDE, index=False)
+        elif os.path.isfile(R_BORDE):
+            os.remove(R_BORDE)
+    except Exception as e:
+        print(f"pronostico desde el borde: {e}")
     estado["ultimo_pro"] = p50                # completa la ultima caja de 15 min en el proximo ciclo
     estado["ultimo"] = serie.index[-1]
     print(f"[{datetime.now():%H:%M}] n={n} min  G={g[-1]:.0f} (modelo {gs[-1]:.0f})  +30'={p50[29]:.0f}  "
@@ -474,13 +488,17 @@ def main():
     if os.path.isfile(R_PAR):
         u = leer_csv_flexible(R_PAR).iloc[-1]
         estado["theta"] = {k: float(u[k]) for k in sdde.LIMITES}
-    print("Langevin a 1 minuto + pronostico de 60 min (cerrar para detener)")
+    print("Langevin a 1 minuto + pronostico de 2 h (cerrar para detener)")
+    codigo = os.path.getmtime(os.path.abspath(__file__))
     while True:
         try:
             ciclo(estado)
         except Exception as e:
             import traceback; traceback.print_exc()
         time.sleep(60)
+        if os.path.getmtime(os.path.abspath(__file__)) != codigo:
+            print("cambio langevin_1min.py: me reinicio para usar la version nueva")
+            raise SystemExit(0)
 
 
 if __name__ == "__main__":

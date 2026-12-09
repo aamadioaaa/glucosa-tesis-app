@@ -10,6 +10,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.AlertDialog
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.material3.FilterChip
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -79,6 +81,7 @@ fun PantallaAprendizaje() {
                     "a partir de ~10 comidas la corrección empieza a pesar y con ~40 la predicción es tuya.",
                 color = MUDO, fontSize = 12.sp)
         }
+        TarjetaEvaluacion(d.evaluacion)
         TarjetaEjercicioAprendido(d.aprendizajeEj)
         d.misComidas.forEach { c ->
             Tarjeta(c.desc.ifBlank { "(sin descripción)" }) {
@@ -212,5 +215,42 @@ fun TarjetaEjercicioAprendido(e: JSONObject) {
                     "Se usa en los escenarios de “caminando” y “con pesas” al predecir una comida.",
                 color = MUDO, fontSize = 12.sp)
         }
+    }
+}
+
+
+/** Error del pronostico de glucosa contra lo que paso, comparado con "copiar" el valor actual. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+fun TarjetaEvaluacion(e: JSONObject) {
+    var todo by remember { mutableStateOf(false) }
+    val f = e.optJSONArray(if (todo) "todo" else "ultimas_24h") ?: return
+    if (f.length() == 0) return
+    Tarjeta("📏 ¿Le gana el pronóstico a copiar?") {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FilterChip(selected = !todo, onClick = { todo = false }, label = { Text("24 h") })
+            FilterChip(selected = todo, onClick = { todo = true }, label = { Text("todo") })
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+            listOf("", "pronóst.", "S = 0", "copiar", "mejora").forEach {
+                Text(it, color = MUDO, fontSize = 12.sp, modifier = Modifier.weight(1f))
+            }
+        }
+        for (i in 0 until f.length()) {
+            val r = f.getJSONObject(i)
+            val cop = r.optDouble("copiar")
+            fun col(v: Double) = when { v < cop - 0.2 -> VERDE; v > cop + 0.2 -> ROJO; else -> TEXTO }
+            val p = r.optDouble("pronostico"); val s0 = r.optDouble("s0"); val m = r.optDouble("mejora_pct")
+            Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+                Text("+${r.optInt("h")}′", color = TEXTO, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Text("%.1f".format(p), color = col(p), fontSize = 15.sp, modifier = Modifier.weight(1f))
+                Text(if (s0.isNaN()) "–" else "%.1f".format(s0), color = col(s0), fontSize = 15.sp, modifier = Modifier.weight(1f))
+                Text("%.1f".format(cop), color = TEXTO, fontSize = 15.sp, modifier = Modifier.weight(1f))
+                Text((if (m > 0) "+" else "") + "%.0f%%".format(m), color = if (m > 0) VERDE else ROJO,
+                    fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            }
+        }
+        Text("Error medio en mg/dL contra lo que pasó. “Copiar” = suponer que la glucosa se queda donde está. " +
+                "Verde = mejor que copiar.", color = MUDO, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
     }
 }

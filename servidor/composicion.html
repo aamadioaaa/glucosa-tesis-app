@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Composición corporal</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+  :root{--bg:#0e1116;--panel:#161b22;--panel2:#1c232c;--line:#2a323d;--txt:#e6edf3;--mut:#a3b0bf;
+        --azul:#4cc2ff;--ok:#3fd68a;--warn:#ffb454;--bad:#ff6b6b}
+  *{box-sizing:border-box}
+  body{margin:0;background:radial-gradient(1200px 600px at 10% -10%,#1a2433 0,var(--bg) 60%);color:var(--txt);
+       font:16px/1.5 "Segoe UI",system-ui,sans-serif;min-height:100vh}
+  header{display:flex;align-items:center;gap:14px;padding:20px 30px 6px}
+  h1{font-size:24px;font-weight:600;margin:0}
+  h1 span{color:var(--mut);font-weight:400;font-size:17px}
+  header a{margin-left:auto;color:var(--mut);text-decoration:none;font-size:15px}
+  main{padding:12px 30px 30px;display:grid;gap:18px;max-width:1300px}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px 22px}
+  h2{font-size:18px;margin:0 0 12px;font-weight:600}
+  .sub{color:var(--mut);font-size:14px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:14px}
+  .ind{background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:14px 16px;border-left:6px solid var(--mut)}
+  .ind .nom{color:var(--mut);font-size:14px}
+  .ind .val{font-size:34px;font-weight:650;font-variant-numeric:tabular-nums;line-height:1.15;margin-top:2px}
+  .ind .val small{font-size:16px;color:var(--mut);font-weight:400;margin-left:4px}
+  .ind .est{font-weight:600;font-size:15px;margin-top:4px}
+  .ind .rng{color:var(--mut);font-size:13.5px;margin-top:4px}
+  .ind .dif{font-size:14px;margin-top:2px}
+  .rec{display:grid;gap:10px}
+  .r{background:var(--panel2);border-radius:10px;padding:12px 16px;border-left:6px solid var(--azul);font-size:16px}
+  .r b{display:block;margin-bottom:2px}
+  .r.ok{border-color:var(--ok)} .r.warn{border-color:var(--warn)} .r.bad{border-color:var(--bad)}
+  .meta{display:flex;gap:26px;flex-wrap:wrap;align-items:flex-end}
+  .meta div{min-width:160px}
+  .meta .n{font-size:30px;font-weight:650;font-variant-numeric:tabular-nums}
+  .barra{height:14px;background:var(--line);border-radius:7px;overflow:hidden;margin-top:12px}
+  .barra>div{height:100%;background:linear-gradient(90deg,var(--warn),var(--ok));width:0;transition:width .8s}
+  .cv{height:300px}
+  table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:15px}
+  th{color:var(--mut);font-weight:500;text-align:right;padding:7px 10px;border-bottom:1px solid var(--line);font-size:14px}
+  th:first-child,td:first-child{text-align:left}
+  td{padding:7px 10px;border-bottom:1px solid rgba(255,255,255,.05);text-align:right}
+  .vacio{color:var(--mut);padding:8px 0}
+  ol{margin:6px 0 0 20px;padding:0} li{margin:4px 0}
+  .dos{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+  @media(max-width:1000px){.dos{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header>
+  <h1>⚖️ Composición corporal <span>· balanza de bioimpedancia</span></h1>
+  <a href="/">← Volver al tablero de glucosa</a>
+</header>
+<main>
+  <section class="panel">
+    <h2>Cómo estás hoy</h2>
+    <div class="sub" id="fecha">cargando…</div>
+    <div class="grid" id="inds" style="margin-top:12px"></div>
+  </section>
+
+  <section class="panel">
+    <h2>Recomendaciones</h2>
+    <div class="rec" id="recs"></div>
+  </section>
+
+  <section class="panel">
+    <h2>Tu meta</h2>
+    <div id="meta"></div>
+  </section>
+
+  <section class="panel">
+    <h2>Evolución</h2>
+    <div class="sub">Promedio por semana (lunes a domingo). Un día suelto varía mucho por el agua; la semana es lo que cuenta.</div>
+    <div class="cv" style="margin-top:10px"><canvas id="ch"></canvas></div>
+    <div id="tabla" style="margin-top:14px"></div>
+  </section>
+
+  <div class="dos">
+    <section class="panel">
+      <h2>Cómo pesarte para que sirva</h2>
+      <ol>
+        <li>A la mañana, en ayunas, después de ir al baño.</li>
+        <li>Descalzo, con los pies secos y apoyados sobre los electrodos.</li>
+        <li>Antes de entrenar y antes de bañarte.</li>
+        <li>No después de tomar mucho líquido, comer salado o tomar alcohol la noche anterior.</li>
+        <li>Mejor todos los días o día por medio: con más mediciones el promedio semanal es más confiable.</li>
+      </ol>
+    </section>
+    <section class="panel">
+      <h2>Qué significa cada número</h2>
+      <div class="sub" style="font-size:15px;line-height:1.6">
+        <b style="color:var(--txt)">Impedancia</b>: lo único que la balanza mide además del peso. Si baja con el mismo peso, ganaste músculo o agua.<br>
+        <b style="color:var(--txt)">Grasa</b>: peso menos masa libre de grasa. Es lo que tiene que bajar.<br>
+        <b style="color:var(--txt)">Masa libre de grasa</b>: músculo, hueso, órganos y agua. Tiene que mantenerse mientras bajás.<br>
+        <b style="color:var(--txt)">Músculo esquelético</b>: el que movés y el que más glucosa consume. Tiene que subir con las pesas.<br>
+        <b style="color:var(--txt)">Agua</b>: sirve para detectar mediciones malas (deshidratación o retención).<br>
+        Cálculos: Sun 2003 (grasa y agua), Janssen 2000 (músculo). La balanza mide de pie a pie: los valores exactos son aproximados, la tendencia es confiable.
+      </div>
+    </section>
+  </div>
+</main>
+
+<script>
+Chart.defaults.color = "#a3b0bf";
+const C = {ok:"var(--ok)", warn:"var(--warn)", bad:"var(--bad)", mut:"var(--mut)"};
+const f1 = v => v==null||isNaN(v) ? "–" : (+v).toFixed(1);
+let ch = null;
+
+function lunes(t){ const d = new Date(t); const k = (d.getDay()+6)%7; d.setHours(0,0,0,0); d.setDate(d.getDate()-k); return d; }
+function prom(a){ const v = a.filter(x=>x!=null && !isNaN(x)); return v.length ? v.reduce((s,x)=>s+x,0)/v.length : null; }
+function semanas(B){
+  const g = new Map();
+  for(const r of B){ const k = lunes(r.utc).getTime(); if(!g.has(k)) g.set(k, []); g.get(k).push(r); }
+  return [...g.entries()].sort((a,b)=>a[0]-b[0]).map(([k,rs])=>({
+    ini:new Date(k), n:rs.length,
+    peso:prom(rs.map(r=>r.peso_kg)), grasa_kg:prom(rs.map(r=>r.grasa_kg)), grasa_pct:prom(rs.map(r=>r.grasa_pct)),
+    musculo_kg:prom(rs.map(r=>r.musculo_kg)), mlg:prom(rs.map(r=>r.masa_libre_grasa_kg)), imp:prom(rs.map(r=>r.impedancia_ohm)),
+    agua_pct:prom(rs.map(r=>r.agua_pct))}));
+}
+
+function estadoGrasa(p){ if(p==null) return null;
+  return p<11?["baja",C.warn]: p<=22?["saludable",C.ok]: p<=28?["sobrepeso",C.warn]:["alta (rango de obesidad)",C.bad]; }
+function estadoIMC(v){ return v<18.5?["bajo",C.warn]: v<25?["normal",C.ok]: v<30?["sobrepeso",C.warn]:["obesidad",C.bad]; }
+function estadoMusc(i){ if(i==null) return null;
+  return i>=10.75?["adecuado",C.ok]: i>8.5?["algo bajo (tomalo con cautela)",C.warn]:["bajo",C.bad]; }
+function estadoAgua(p){ if(p==null) return null; return p<50?["algo baja",C.warn]: p<=65?["normal",C.ok]:["alta",C.warn]; }
+
+function ind(nom, val, un, est, rng, dif){
+  const col = est ? est[1] : C.mut;
+  return `<div class="ind" style="border-left-color:${col}"><div class="nom">${nom}</div>
+    <div class="val">${val}<small>${un}</small></div>
+    ${est?`<div class="est" style="color:${col}">${est[0]}</div>`:""}
+    ${dif?`<div class="dif">${dif}</div>`:""}
+    <div class="rng">${rng}</div></div>`;
+}
+function dif(u, p, k, menosMejor){
+  if(!p || u[k]==null || p[k]==null) return "";
+  const d = u[k]-p[k]; if(Math.abs(d)<0.05) return `<span style="color:var(--mut)">igual que la anterior</span>`;
+  const bien = menosMejor==null ? null : ((d<0)===menosMejor);
+  return `<span style="color:${bien==null?C.mut:(bien?C.ok:C.bad)}">${d>0?"+":""}${d.toFixed(1)} vs ${p.fecha}</span>`;
+}
+
+function recomendaciones(B, S, u){
+  const R = [];
+  const add = (tipo, tit, txt) => R.push(`<div class="r ${tipo}"><b>${tit}</b>${txt}</div>`);
+  // medicion dudosa: agua lejos de tu mediana
+  const aguas = B.map(r=>r.agua_pct).filter(x=>x!=null).sort((a,b)=>a-b);
+  if(aguas.length>=5){ const med = aguas[Math.floor(aguas.length/2)];
+    if(Math.abs(u.agua_pct-med)>2) add("warn","La última medición puede estar desviada",
+      `El agua (${f1(u.agua_pct)} %) está lejos de tu valor habitual (${f1(med)} %). Puede ser deshidratación, comida salada o mucho líquido. No saques conclusiones de este día.`); }
+  // tendencia semanal
+  const sc = S.filter(s=>s.n>=2);
+  if(sc.length>=2){
+    const a = sc[sc.length-2], b = sc[sc.length-1];
+    const dg = b.grasa_kg-a.grasa_kg, dm = b.musculo_kg-a.musculo_kg, dp = b.peso-a.peso;
+    const txt = `Esta semana vs la anterior: peso ${dp>0?"+":""}${dp.toFixed(1)} kg, grasa ${dg>0?"+":""}${dg.toFixed(1)} kg, músculo ${dm>0?"+":""}${dm.toFixed(1)} kg.`;
+    if(dg<=-0.2 && dm>=-0.2) add("ok","Vas bien: bajás grasa sin perder músculo", txt+" Seguí igual.");
+    else if(dp<-0.2 && dm<-0.3) add("bad","Estás perdiendo músculo", txt+" Subí la proteína (apuntá a 1,2–1,6 g por kg de peso por día, unos 90–115 g) y no dejes las pesas. Con la semaglutida comés menos y es fácil quedarte corto de proteína.");
+    else if(dg>0.3) add("warn","La grasa subió", txt+" Revisá las comidas de la semana en la pestaña Comer. Una semana suelta puede ser ruido: mirá si se repite.");
+    else if(Math.abs(dp)<=0.2 && dm>0.2) add("ok","Recomposición: mismo peso, más músculo", txt+" Es una buena señal aunque la balanza no baje.");
+    else add("", "Estable", txt+" Los cambios son chicos; hacen falta varias semanas para ver una tendencia.");
+  } else {
+    const falta = sc.length===0 ? "dos semanas" : "una semana más";
+    add("", "Todavía faltan datos para ver la tendencia",
+      `Necesito al menos 2 mediciones por semana durante ${falta} para comparar. Por ahora usá la medición de hoy como punto de partida.`);
+  }
+  // por nivel
+  if(u.grasa_pct>28) add("warn","Grasa en la franja alta",
+    "La prioridad es bajar grasa, no peso: déficit moderado (la semaglutida ya ayuda con el hambre), proteína en cada comida y pesas 3–4 veces por semana para conservar el músculo. Bajar grasa visceral es lo que más mejora la glucosa del ayuno.");
+  else if(u.grasa_pct>22) add("warn","Grasa en sobrepeso","Seguí con déficit moderado y pesas; el objetivo es acercarte a 22–25 %.");
+  if(u.musculo_indice!=null && u.musculo_indice<10.75) add("warn","Músculo para cuidar",
+    `Índice muscular ${f1(u.musculo_indice)} kg/m² (referencia ≥ 10,75). La balanza de pie a pie suele subestimarlo, pero conviene que suba: pesas con progresión de carga y proteína suficiente. Más músculo es más lugar para guardar glucosa.`);
+  add("", "Recordá", "Hablá con tu médico cualquier cambio de medicación o de dieta importante. Estos números orientan, no diagnostican.");
+  return R.join("");
+}
+
+function meta(u){
+  const obj = 25, mlg = u.masa_libre_grasa_kg;
+  if(mlg==null) return '<div class="vacio">Falta la impedancia para calcular la meta.</div>';
+  const grasaMeta = mlg*obj/(100-obj), pesoMeta = mlg+grasaMeta, aBajar = u.grasa_kg-grasaMeta;
+  if(aBajar<=0) return `<div class="r ok"><b>Ya estás en ${obj} % de grasa o menos.</b>El objetivo ahora es mantener y sumar músculo.</div>`;
+  const g0 = window.__grasaInicial ?? u.grasa_kg;
+  const avance = g0>grasaMeta ? Math.max(0, Math.min(100, 100*(g0-u.grasa_kg)/(g0-grasaMeta))) : 0;
+  return `<div class="meta">
+    <div><div class="sub">Grasa hoy</div><div class="n">${f1(u.grasa_kg)} kg</div><div class="sub">${f1(u.grasa_pct)} %</div></div>
+    <div><div class="sub">Meta (${obj} % de grasa)</div><div class="n">${f1(grasaMeta)} kg</div><div class="sub">manteniendo ${f1(mlg)} kg de masa libre de grasa</div></div>
+    <div><div class="sub">Grasa a bajar</div><div class="n" style="color:var(--warn)">${f1(aBajar)} kg</div><div class="sub">peso final ≈ ${f1(pesoMeta)} kg</div></div>
+    <div><div class="sub">Plazo razonable</div><div class="n">${Math.ceil(aBajar/0.4)}–${Math.ceil(aBajar/0.25)}</div><div class="sub">semanas, a 0,25–0,4 kg de grasa por semana</div></div>
+  </div><div class="barra"><div style="width:${avance}%"></div></div>
+  <div class="sub" style="margin-top:4px">Avance desde tu primera medición (${f1(window.__grasaInicial)} kg de grasa)</div>`;
+}
+
+async function cargar(){
+  let d; try { d = await (await fetch("/composicion/datos",{cache:"no-store"})).json(); }
+  catch(e){ document.getElementById("fecha").textContent = "sin conexión con visualizador.py"; return; }
+  const B = (d.mediciones||[]).slice().reverse();   // de la mas vieja a la mas nueva
+  if(!B.length){ document.getElementById("fecha").textContent = "Todavía no hay mediciones: pesate con el botón Pesarme de la app (pestaña PC)."; return; }
+  const u = B[B.length-1], p = B.length>1 ? B[B.length-2] : null;
+  window.__grasaInicial = B.find(r=>r.grasa_kg!=null)?.grasa_kg;
+  document.getElementById("fecha").textContent = `Última medición: ${u.fecha} · ${B.length} mediciones en total · ${d.edad} años, ${d.altura_cm} cm`;
+  document.getElementById("inds").innerHTML = [
+    ind("Peso", f1(u.peso_kg), "kg", null, "Varía 0,5–1 kg por día: mirá el promedio semanal.", dif(u,p,"peso_kg",true)),
+    ind("Grasa", f1(u.grasa_pct), "%", estadoGrasa(u.grasa_pct), "Hombres 40–59 años: 11–22 % saludable · 22–28 % sobrepeso · más de 28 % alta", dif(u,p,"grasa_pct",true)),
+    ind("Grasa", f1(u.grasa_kg), "kg", null, "Lo que tiene que bajar.", dif(u,p,"grasa_kg",true)),
+    ind("Músculo esquelético", f1(u.musculo_kg), "kg", estadoMusc(u.musculo_indice), `Índice ${f1(u.musculo_indice)} kg/m² · referencia ≥ 10,75`, dif(u,p,"musculo_kg",false)),
+    ind("Masa libre de grasa", f1(u.masa_libre_grasa_kg), "kg", null, "Tiene que mantenerse mientras bajás de peso.", dif(u,p,"masa_libre_grasa_kg",false)),
+    ind("Agua corporal", f1(u.agua_pct), "%", estadoAgua(u.agua_pct), `${f1(u.agua_l)} L · normal 50–65 % (más bajo con más grasa)`, dif(u,p,"agua_pct",null)),
+    ind("IMC", f1(u.imc), "", estadoIMC(u.imc), "No distingue grasa de músculo: es el menos útil.", dif(u,p,"imc",true)),
+    ind("Impedancia", u.impedancia_ohm==null?"–":Math.round(u.impedancia_ohm), "Ω", null, "Lo que mide la balanza. Baja con más músculo o agua.", dif(u,p,"impedancia_ohm",null)),
+  ].join("");
+  const S = semanas(B);
+  document.getElementById("recs").innerHTML = recomendaciones(B, S, u);
+  document.getElementById("meta").innerHTML = meta(u);
+  const lab = S.map(s=>s.ini.toLocaleDateString("es-AR",{day:"2-digit",month:"2-digit"}));
+  const ds = [
+    {label:"Peso (kg)", data:S.map(s=>s.peso), borderColor:"#4cc2ff", backgroundColor:"#4cc2ff", yAxisID:"y"},
+    {label:"Masa libre de grasa (kg)", data:S.map(s=>s.mlg), borderColor:"#9d7bff", backgroundColor:"#9d7bff", yAxisID:"y"},
+    {label:"Músculo (kg)", data:S.map(s=>s.musculo_kg), borderColor:"#3fd68a", backgroundColor:"#3fd68a", yAxisID:"y"},
+    {label:"Grasa (kg)", data:S.map(s=>s.grasa_kg), borderColor:"#ffb454", backgroundColor:"#ffb454", yAxisID:"y"}];
+  if(!ch) ch = new Chart(document.getElementById("ch"), {type:"line", data:{labels:lab, datasets:ds},
+      options:{maintainAspectRatio:false, animation:false, elements:{point:{radius:5}, line:{tension:.2, borderWidth:2.5}},
+        plugins:{legend:{labels:{boxWidth:14, font:{size:14}}}},
+        scales:{x:{title:{display:true,text:"semana que empieza el"}, grid:{color:"#2a323d"}},
+                y:{title:{display:true,text:"kg"}, grid:{color:"#2a323d"}}}}});
+  else { ch.data.labels = lab; ch.data.datasets = ds; ch.update(); }
+  document.getElementById("tabla").innerHTML = `<table><tr><th>Semana</th><th>Mediciones</th><th>Peso</th><th>Grasa %</th><th>Grasa kg</th><th>Músculo kg</th><th>Libre de grasa kg</th><th>Impedancia Ω</th></tr>` +
+    S.slice().reverse().map((s,i)=>`<tr><td>${s.ini.toLocaleDateString("es-AR",{day:"2-digit",month:"2-digit",year:"numeric"})}</td><td>${s.n}</td><td>${f1(s.peso)}</td><td>${f1(s.grasa_pct)}</td><td>${f1(s.grasa_kg)}</td><td>${f1(s.musculo_kg)}</td><td>${f1(s.mlg)}</td><td>${s.imp==null?"–":Math.round(s.imp)}</td></tr>`).join("") + "</table>";
+}
+cargar(); setInterval(cargar, 60000);
+</script>
+</body>
+</html>

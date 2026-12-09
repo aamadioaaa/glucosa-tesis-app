@@ -52,6 +52,8 @@ def datos():
            for r in leer("langevin1_pronostico.csv")]
     par1 = leer("langevin1_parametros.csv")
     par1 = {k: (v if k == "calculado_en" else num(v)) for k, v in par1[-1].items()} if par1 else None
+    pro15 = [{"t": r["utc"], "g": num(r["g"])} for r in leer("langevin_pronostico15.csv")]
+    borde = [{"t": r["utc"], "g": num(r["g"])} for r in leer("langevin1_borde.csv")]
     sred = [{"t": r["utc"], "s": num(r["s_hat"]), "lo": num(r["lo"]), "hi": num(r["hi"]), "tipo": r["tipo"]}
             for r in leer("s_red.csv")]
     ejs = []
@@ -67,7 +69,12 @@ def datos():
         tir = metricas.resumen()
     except Exception:
         tir = {}
-    return {"tir": tir, "ejercicios": ejs, "s1": s1, "s_red": sred, "modelo1": mod1, "pronostico": pro, "parametros1": par1,
+    try:
+        import evaluacion
+        ev = evaluacion.resumen()
+    except Exception:
+        ev = {}
+    return {"evaluacion": ev, "tir": tir, "ejercicios": ejs, "pronostico15": pro15, "pronostico_borde": borde, "s1": s1, "s_red": sred, "modelo1": mod1, "pronostico": pro, "parametros1": par1,
             "actual": act, "historial": his, "s": s, "consolidado": cons, "eventos": ev,
             "modelo": mod, "parametros": par,
             "comidas": [{"t": r["hora_comida_utc"], "d": r["descripcion"], "hc": num(r["carbohidratos_g"]),
@@ -143,8 +150,11 @@ class H(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    import recarga
+    recarga.vigilar(__file__, os.path.join(AQUI, "visualizador.html"))
     srv = ThreadingHTTPServer(("127.0.0.1", PUERTO), H)
     url = f"http://127.0.0.1:{PUERTO}"
     print("Visualizador en", url, "(cerrar esta ventana para detenerlo)")
-    threading.Timer(1.0, lambda: webbrowser.open(url)).start()
+    if not recarga.fue_recarga():
+        threading.Timer(1.0, lambda: webbrowser.open(url)).start()
     srv.serve_forever()
