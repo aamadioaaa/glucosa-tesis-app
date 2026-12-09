@@ -139,6 +139,7 @@ def datos_completos(horas=24):
     desde = time.time() - horas * 3600
     for k in ("actual", "historial", "s", "modelo", "modelo1", "s1"):
         d[k] = [r for r in d[k] if aprendizaje._t(r["t"]).timestamp() >= desde]
+    d["parametros"] = d.get("parametros", [])[-3:]    # el celular usa solo la ultima calibracion
     d["aprendizaje"] = aprendizaje.estado()
     try:
         import aprendizaje_ejercicio
@@ -334,9 +335,17 @@ class H(BaseHTTPRequestHandler):
 
     def responder(self, cuerpo, tipo="application/json", codigo=200):
         if isinstance(cuerpo, (dict, list)):
-            cuerpo = json.dumps(cuerpo, ensure_ascii=False).encode()
+            cuerpo = json.dumps(cuerpo, ensure_ascii=False, separators=(",", ":")).encode()
+        comprimido = False
+        if len(cuerpo) > 4096 and "gzip" in (self.headers.get("Accept-Encoding") or "") \
+                and not tipo.startswith(("image/", "video/")):
+            import gzip
+            cuerpo, comprimido = gzip.compress(cuerpo, 6), True   # por datos moviles pesa ~6 veces menos
         self.send_response(codigo)
         self.send_header("Content-Type", tipo)
+        if comprimido:
+            self.send_header("Content-Encoding", "gzip")
+        self.send_header("Content-Length", str(len(cuerpo)))
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(cuerpo)
@@ -373,6 +382,17 @@ class H(BaseHTTPRequestHandler):
                 if "?" in self.path else {}
             r = caminatas.resumen(q.get("id", ""))
             return self.responder(r if r else {"error": "no existe"}, codigo=200 if r else 404)
+        if ruta == "/api/pesas":
+            import pesas
+            return self.responder(pesas.estado())
+        if ruta == "/api/pesas/sesion":
+            import pesas
+            q = dict(p.split("=", 1) for p in self.path.split("?", 1)[1].split("&") if "=" in p) \
+                if "?" in self.path else {}
+            r = pesas.resumen(q.get("id", ""))
+            return self.responder(r if r else {"error": "no existe"}, codigo=200 if r else 404)
+        if ruta == "/pesas":
+            return self.responder(open(os.path.join(APP, "pesas.html"), "rb").read(), TIPOS[".html"])
         if ruta in ("/caminatas", "/caminata"):
             return self.responder(open(os.path.join(APP, "caminatas.html"), "rb").read(), TIPOS[".html"])
         if ruta.startswith("/fotos/"):
@@ -406,6 +426,9 @@ class H(BaseHTTPRequestHandler):
                 return self.responder(actividad.guardar_perfil(datos))
             if self.path == "/api/ejercicio":
                 return self.responder(actividad.registrar_ejercicio(datos))
+            if self.path == "/api/pesas":
+                import pesas
+                return self.responder(pesas.accion(datos))
             if self.path == "/api/caminata":
                 return self.responder(caminatas.guardar(datos))
             if self.path == "/api/nfc":
@@ -442,6 +465,8 @@ def ip_local():
 
 
 if __name__ == "__main__":
+    import recarga
+    recarga.vigilar(__file__, os.path.join(AQUI, "visualizador.py"), os.path.join(AQUI, "pesas.py"), os.path.join(AQUI, "balanza.py"), os.path.join(AQUI, "aprendizaje.py"), os.path.join(AQUI, "aprendizaje_ejercicio.py"))
     c = cfg()
     print("Estimador de fotos:", c.get("estimador") or "manual (sin estimacion automatica)")
     print(f"\n  En casa (mismo wifi):  http://{ip_local()}:{PUERTO}")
