@@ -71,10 +71,10 @@ def datos():
         tir = {}
     try:
         import evaluacion
-        ev = evaluacion.resumen()
+        eval_pron = evaluacion.resumen()
     except Exception:
-        ev = {}
-    return {"evaluacion": ev, "tir": tir, "ejercicios": ejs, "pronostico15": pro15, "pronostico_borde": borde, "s1": s1, "s_red": sred, "modelo1": mod1, "pronostico": pro, "parametros1": par1,
+        eval_pron = {}
+    return {"evaluacion": eval_pron, "tir": tir, "ejercicios": ejs, "pronostico15": pro15, "pronostico_borde": borde, "s1": s1, "s_red": sred, "modelo1": mod1, "pronostico": pro, "parametros1": par1,
             "actual": act, "historial": his, "s": s, "consolidado": cons, "eventos": ev,
             "modelo": mod, "parametros": par,
             "comidas": [{"t": r["hora_comida_utc"], "d": r["descripcion"], "hc": num(r["carbohidratos_g"]),
