@@ -174,8 +174,12 @@ fun PantallaConfig() {
             var estadoBal by remember { mutableStateOf("") }
             var midiendo by remember { mutableStateOf(false) }
             var ultimas by remember { mutableStateOf<JSONArray?>(null) }
+            var historial by remember { mutableStateOf<JSONObject?>(null) }
             suspend fun cargarBalanza() {
-                ultimas = try { Api.balanzaResumen(ctx).optJSONArray("mediciones") } catch (_: Exception) { ultimas }
+                try {
+                    val r = Api.balanzaResumen(ctx)
+                    ultimas = r.optJSONArray("mediciones"); historial = r.optJSONObject("historial")
+                } catch (_: Exception) { }
             }
             LaunchedEffect(Unit) { cargarBalanza() }
             fun pesar() {
@@ -204,6 +208,7 @@ fun PantallaConfig() {
             }) { Text(if (midiendo) "Midiendo…" else "Pesarme", fontWeight = FontWeight.SemiBold) }
             if (estadoBal.isNotEmpty()) Text(estadoBal, color = TEXTO, modifier = Modifier.padding(top = 6.dp))
             ultimas?.let { lista -> if (lista.length() > 0) TablaBalanza(lista) }
+            historial?.let { HistorialPeso(it) }
         }
 
         Tarjeta("👣 Pasos") {
@@ -446,5 +451,50 @@ private fun TablaBalanza(lista: JSONArray) {
                     u.optDouble("agua_pct_balanza").takeIf { !it.isNaN() }?.let { "agua $it %" }).joinToString(", ") +
                 ". Mirá la tendencia más que el número exacto.", color = MUDO, fontSize = 12.sp,
             modifier = Modifier.padding(top = 6.dp))
+    }
+}
+
+
+/** Un peso por dia (solo los bien tomados: a la manana, descalzo, sin atipicas), la tendencia y la grasa estimada. */
+@Composable
+private fun HistorialPeso(h: JSONObject) {
+    val dias = h.optJSONArray("dias") ?: return
+    if (dias.length() == 0) return
+    val fmt = java.time.format.DateTimeFormatter.ofPattern("dd/MM")
+    fun t(f: String) = java.time.LocalDate.parse(f).atTime(7, 0).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+    val pesos = (0 until dias.length()).map { dias.getJSONObject(it) }
+    Column(Modifier.padding(top = 14.dp)) {
+        Text("Historial de pesos bien tomados", color = TEXTO, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        Text("Uno por día: ${h.optString("criterio")}", color = MUDO, fontSize = 12.sp)
+        val pend = h.optDouble("pendiente_kg_semana")
+        if (!pend.isNaN()) Text("Ritmo de los últimos 14 días: " + (if (pend > 0) "+" else "") + "%.2f kg/semana".format(pend),
+            color = if (pend <= 0) VERDE else NARANJA, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(top = 4.dp))
+        if (pesos.size >= 2) {
+            Grafico(listOf(
+                Serie(pesos.map { Punto(t(it.optString("fecha")), it.optDouble("peso_kg")) }, AZUL, 1.5f, conPuntos = true),
+                Serie(pesos.map { Punto(t(it.optString("fecha")), it.optDouble("tendencia_kg")) }, VERDE, 3f)),
+                etiquetaX = { java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()).format(fmt) },
+                lineasH = listOf(69.0 to VERDE.copy(alpha = 0.4f)), alto = 170.dp,
+                modifier = Modifier.padding(top = 6.dp))
+            Leyenda(listOf(AZUL to "peso del día", VERDE to "tendencia", VERDE.copy(alpha = 0.4f) to "meta 69 kg"))
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+            listOf("Día", "Peso", "Tendencia", "Grasa kg*", "Imp. Ω").forEach {
+                Text(it, color = MUDO, fontSize = 12.sp, modifier = Modifier.weight(1f))
+            }
+        }
+        pesos.reversed().take(14).forEach { d ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+                Text(java.time.LocalDate.parse(d.optString("fecha")).format(fmt), color = TEXTO, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                Text("%.1f".format(d.optDouble("peso_kg")), color = TEXTO, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Text("%.1f".format(d.optDouble("tendencia_kg")), color = VERDE, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                Text(d.optDouble("grasa_kg").let { if (it.isNaN()) "–" else "%.1f".format(it) }, color = TEXTO, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                Text(d.optDouble("impedancia_ohm").let { if (it.isNaN()) "–" else "%.0f".format(it) }, color = MUDO, fontSize = 14.sp, modifier = Modifier.weight(1f))
+            }
+        }
+        Text("* Grasa estimada en la PC con la impedancia (Sun 2003), la misma fórmula todos los días para que sea comparable. " +
+                "Las mediciones descartadas (sin impedancia, fuera de la mañana o atípicas) no entran.",
+            color = MUDO, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
     }
 }

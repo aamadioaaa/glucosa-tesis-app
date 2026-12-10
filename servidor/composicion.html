@@ -70,6 +70,17 @@
   </section>
 
   <section class="panel">
+    <h2>Historial de pesos bien tomados</h2>
+    <div class="sub" id="histCrit">Un peso por día, solo de mediciones a la mañana, descalzo y sin atípicas.</div>
+    <div id="histRitmo" style="font-size:17px;font-weight:600;margin-top:6px"></div>
+    <div class="cv" style="margin-top:10px"><canvas id="chHist"></canvas></div>
+    <div class="dos" style="margin-top:14px">
+      <div id="histDias"></div>
+      <div><div class="sub" style="margin-bottom:6px">Todas las mediciones (las tachadas no entran al historial)</div><div id="histTodas"></div></div>
+    </div>
+  </section>
+
+  <section class="panel">
     <h2>Evolución</h2>
     <div class="sub">Promedio por semana (lunes a domingo). Un día suelto varía mucho por el agua; la semana es lo que cuenta.</div>
     <div class="cv" style="margin-top:10px"><canvas id="ch"></canvas></div>
@@ -227,6 +238,36 @@ async function cargar(){
   document.getElementById("tabla").innerHTML = `<table><tr><th>Semana</th><th>Mediciones</th><th>Peso</th><th>Grasa %</th><th>Grasa kg</th><th>Músculo kg</th><th>Libre de grasa kg</th><th>Impedancia Ω</th></tr>` +
     S.slice().reverse().map((s,i)=>`<tr><td>${s.ini.toLocaleDateString("es-AR",{day:"2-digit",month:"2-digit",year:"numeric"})}</td><td>${s.n}</td><td>${f1(s.peso)}</td><td>${f1(s.grasa_pct)}</td><td>${f1(s.grasa_kg)}</td><td>${f1(s.musculo_kg)}</td><td>${f1(s.mlg)}</td><td>${s.imp==null?"–":Math.round(s.imp)}</td></tr>`).join("") + "</table>";
 }
+let chHist;
+function dibujarHistorial(h){
+  if(!h || !h.dias) return;
+  const D = h.dias, dm = f => f.slice(8,10)+"/"+f.slice(5,7);
+  document.getElementById("histCrit").textContent = "Un peso por día: " + (h.criterio||"");
+  const p = h.pendiente_kg_semana;
+  document.getElementById("histRitmo").innerHTML = p==null ? '<span style="color:var(--mut)">El ritmo semanal aparece con 4 días o más de mediciones bien tomadas.</span>'
+    : `Ritmo de los últimos 14 días: <span style="color:${p<=0?C.ok:C.warn}">${p>0?"+":""}${p.toFixed(2)} kg/semana</span>`;
+  const ds = [
+    {label:"Peso del día (kg)", data:D.map(d=>d.peso_kg), borderColor:"#4cc2ff", backgroundColor:"#4cc2ff", showLine:false, pointRadius:6},
+    {label:"Tendencia (kg)", data:D.map(d=>d.tendencia_kg), borderColor:"#3fd68a", backgroundColor:"#3fd68a", pointRadius:0, borderWidth:3},
+    {label:"Grasa estimada (kg)", data:D.map(d=>d.grasa_kg), borderColor:"#ffb454", backgroundColor:"#ffb454", yAxisID:"y2", pointRadius:4},
+    {label:"Meta 69 kg", data:D.map(()=>69), borderColor:"rgba(63,214,138,.45)", borderDash:[6,5], pointRadius:0, borderWidth:1.5}];
+  const lab = D.map(d=>dm(d.fecha));
+  if(!chHist) chHist = new Chart(document.getElementById("chHist"), {type:"line", data:{labels:lab, datasets:ds},
+    options:{maintainAspectRatio:false, animation:false, plugins:{legend:{labels:{boxWidth:14, font:{size:14}}}},
+      scales:{x:{grid:{color:"#2a323d"}}, y:{title:{display:true,text:"peso kg"}, grid:{color:"#2a323d"}},
+              y2:{position:"right", title:{display:true,text:"grasa kg"}, grid:{display:false}}}}});
+  else { chHist.data.labels = lab; chHist.data.datasets = ds; chHist.update(); }
+  document.getElementById("histDias").innerHTML = `<table><tr><th>Día</th><th>Peso</th><th>Tendencia</th><th>Grasa kg*</th><th>Grasa %*</th><th>Impedancia</th><th>Med.</th></tr>` +
+    D.slice().reverse().map(d=>`<tr><td>${dm(d.fecha)}</td><td><b>${f1(d.peso_kg)}</b></td><td style="color:${C.ok}">${f1(d.tendencia_kg)}</td><td>${f1(d.grasa_kg)}</td><td>${f1(d.grasa_pct)}</td><td>${d.impedancia_ohm==null?"–":Math.round(d.impedancia_ohm)}</td><td>${d.n}${d.descartadas?` <span style="color:var(--mut)">(−${d.descartadas})</span>`:""}</td></tr>`).join("") +
+    `</table><div class="sub" style="margin-top:6px">* Estimada con la impedancia (Sun 2003), igual todos los días para que sea comparable.</div>`;
+  document.getElementById("histTodas").innerHTML = `<table><tr><th>Fecha</th><th>Hora</th><th>Peso</th><th>Imp.</th><th>Motivo</th></tr>` +
+    (h.mediciones||[]).slice(0,30).map(m=>`<tr style="${m.motivo?"color:var(--mut);text-decoration:line-through":""}"><td>${dm(m.fecha)}</td><td>${m.hora}</td><td>${f1(m.peso_kg)}</td><td>${m.impedancia_ohm==null?"–":Math.round(m.impedancia_ohm)}</td><td style="text-decoration:none">${m.motivo||"✓"}</td></tr>`).join("") + "</table>";
+}
+const _cargarOrig = cargar;
+cargar = async function(){
+  await _cargarOrig();
+  try { const d = await (await fetch("/composicion/datos",{cache:"no-store"})).json(); dibujarHistorial(d.historial); } catch(e){}
+};
 cargar(); setInterval(cargar, 60000);
 </script>
 </body>

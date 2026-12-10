@@ -379,7 +379,7 @@ class H(BaseHTTPRequestHandler):
             return self.responder(comidas_frecuentes())
         if ruta == "/api/balanza":
             import balanza
-            return self.responder(balanza.resumen())
+            return self.responder({**balanza.resumen(), "historial": balanza.historial()})
         if ruta == "/api/caminatas":
             return self.responder(caminatas.lista())
         if ruta == "/api/caminata":
@@ -441,7 +441,7 @@ class H(BaseHTTPRequestHandler):
             if self.path == "/api/balanza":
                 import balanza
                 n = sum(balanza.guardar_registro(r) for r in datos.get("mediciones", []))
-                return self.responder({"guardados": n, **balanza.resumen()})
+                return self.responder({"guardados": n, **balanza.resumen(), "historial": balanza.historial()})
             if self.path == "/api/pasos":
                 return self.responder({"guardados": actividad.registrar_pasos(datos.get("muestras", []))})
             if self.path == "/api/texto":

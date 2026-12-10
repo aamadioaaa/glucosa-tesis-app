@@ -128,7 +128,8 @@ class H(BaseHTTPRequestHandler):
         if self.path.startswith("/composicion/datos"):
             import balanza
             sexo, edad, altura = balanza.perfil()
-            cuerpo = json.dumps({**balanza.resumen(400), "sexo": sexo, "edad": edad, "altura_cm": altura}).encode()
+            cuerpo = json.dumps({**balanza.resumen(400), "historial": balanza.historial(),
+                                 "sexo": sexo, "edad": edad, "altura_cm": altura}).encode()
             tipo = "application/json"
         elif self.path.startswith("/composicion"):
             cuerpo = open(os.path.join(AQUI, "composicion.html"), "rb").read()

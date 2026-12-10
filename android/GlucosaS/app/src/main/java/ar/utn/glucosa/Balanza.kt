@@ -48,7 +48,9 @@ object Balanza {
         var peso: Double? = null
         var imp: Int? = null
         val comp = JSONObject()
+        val crudo = JSONArray()                     // paquetes recibidos (hex), para depurar la composicion
         fun completa() = peso != null && imp != null
+        fun conComposicion() = comp.has("grasa") && comp.has("musculo")
     }
 
     private fun u(b: Byte) = b.toInt() and 0xFF
@@ -107,6 +109,7 @@ object Balanza {
             comando(0xFC, ahora.hour, ahora.minute, ahora.second), comando(0xFE, 0x06, 1, 0))
 
         fun recibir(v: ByteArray) {
+            if (m.crudo.length() < 60) m.crudo.put(v.joinToString("") { "%02x".format(it) })
             interpretar(v, m)
             m.peso?.let { estado("Peso $it kg · midiendo impedancia (quedate quieto, descalzo)…") }
             if (m.completa()) fin.complete(Unit)
@@ -165,7 +168,12 @@ object Balanza {
         val gatt = dev.connectGatt(ctx, false, cb, BluetoothDevice.TRANSPORT_LE)
         try {
             withTimeoutOrNull(70_000) { fin.await() }
-            delay(1500)                                   // por si llegan los paquetes de composicion
+            // la balanza calcula la composicion despues de la impedancia: esperar hasta 10 s a que llegue
+            if (m.completa()) {
+                estado("Peso ${m.peso} kg · impedancia ${m.imp} Ω · esperando la composición (no te bajes)…")
+                withTimeoutOrNull(10_000) { while (!m.conComposicion()) delay(200) }
+                delay(500)
+            } else delay(1500)
         } finally {
             try { gatt.disconnect(); gatt.close() } catch (_: Exception) { }
         }
@@ -183,8 +191,11 @@ object Balanza {
         val j = JSONObject().put("utc", Instant.now().toString()).put("peso_kg", peso)
         m.imp?.let { j.put("impedancia_ohm", it) }
         if (m.comp.length() > 0) j.put("composicion_balanza", m.comp)
+        if (m.crudo.length() > 0) j.put("paquetes", m.crudo)
         val envio = enviar(ctx, j)
-        return "Peso $peso kg" + (m.imp?.let { " · impedancia $it Ω" } ?: " · sin impedancia") + "\n$envio"
+        return "Peso $peso kg" + (m.imp?.let { " · impedancia $it Ω" } ?: " · sin impedancia") +
+                (if (m.conComposicion()) " · grasa ${m.comp.optDouble("grasa")} %" else " · la balanza no mandó la composición") +
+                "\n$envio"
     }
 
     /** Agrega la medicion a la cola y manda todo lo pendiente; si la PC no responde, queda para despues. */

@@ -109,6 +109,9 @@ def guardar_registro(r: dict) -> bool:
                     "grasa_pct_balanza": comp.get("grasa", ""), "musculo_pct_balanza": comp.get("musculo", ""),
                     "agua_pct_balanza": comp.get("agua", ""), "hueso_kg_balanza": comp.get("hueso", "")})
     print(f"balanza (celular): {r.get('peso_kg')} kg, impedancia {imp} ohm -> guardado", flush=True)
+    if r.get("paquetes"):
+        with open(os.path.join(AQUI, "balanza_paquetes.jsonl"), "a", encoding="utf-8") as f:
+            f.write(json.dumps({"utc": utc, "paquetes": r["paquetes"]}) + "\n")
     return True
 
 
@@ -198,3 +201,77 @@ def resumen(n=10):
                 d[k] = float(f[k])
         out.append(d)
     return {"mediciones": out}
+
+
+# ---------------------------------------------------------------- historial de pesos bien tomados
+HORA_DESDE, HORA_HASTA = 4, 10        # "bien tomado": a la manana (en ayunas), con impedancia (descalzo)
+TOL_KG = 0.7                          # dentro de un mismo dia, mas lejos que esto de la mediana = atipico
+ALFA = 0.1                            # suavizado de la tendencia (media movil exponencial, como Hacker's Diet)
+
+
+def historial():
+    """Un peso por dia, solo de mediciones bien tomadas, con la tendencia y la grasa estimada.
+    Devuelve tambien todas las mediciones con el motivo si se descarto."""
+    import statistics
+    if not os.path.isfile(SALIDA):
+        return {"dias": [], "mediciones": []}
+    sexo, edad, altura = perfil()
+    todas, por_dia = [], {}
+    for f in csv.DictReader(open(SALIDA, encoding="utf-8")):
+        try:
+            peso = float(f["peso_kg"])
+        except (ValueError, KeyError):
+            continue
+        local = datetime.fromisoformat(f["utc"].replace("Z", "+00:00")).astimezone()
+        imp = float(f["impedancia_ohm"]) if f.get("impedancia_ohm") else None
+        m = {"utc": f["utc"], "fecha": local.strftime("%Y-%m-%d"), "hora": local.strftime("%H:%M"),
+             "peso_kg": peso, "impedancia_ohm": imp,
+             "grasa_pct_balanza": float(f["grasa_pct_balanza"]) if f.get("grasa_pct_balanza") else None}
+        prev = todas[-1] if todas else None
+        if prev and prev["peso_kg"] == peso and prev["impedancia_ohm"] == imp and \
+                abs((datetime.fromisoformat(prev["utc"].replace("Z", "+00:00")) -
+                     datetime.fromisoformat(f["utc"].replace("Z", "+00:00"))).total_seconds()) < 120:
+            continue                                     # la misma medicion mandada dos veces
+        if imp is None:
+            m["motivo"] = "sin impedancia (no estaba descalzo o se bajó antes)"
+        elif not (HORA_DESDE <= local.hour < HORA_HASTA):
+            m["motivo"] = "fuera de la mañana (no es en ayunas)"
+        else:
+            por_dia.setdefault(m["fecha"], []).append(m)
+        todas.append(m)
+    dias = []
+    for fecha in sorted(por_dia):
+        ms = por_dia[fecha]
+        med = statistics.median(x["peso_kg"] for x in ms)
+        buenas = []
+        for x in ms:
+            if abs(x["peso_kg"] - med) > TOL_KG:
+                x["motivo"] = f"atípica ({x['peso_kg'] - med:+.1f} kg contra las otras del día)"
+            else:
+                buenas.append(x)
+        for x in buenas:
+            x["motivo"] = ""
+        peso = round(statistics.median(x["peso_kg"] for x in buenas), 2)
+        imp = statistics.median(x["impedancia_ohm"] for x in buenas)
+        c = calcular(peso, imp, sexo, edad, altura)
+        gb = [x["grasa_pct_balanza"] for x in buenas if x["grasa_pct_balanza"] is not None]
+        dias.append({"fecha": fecha, "peso_kg": peso, "impedancia_ohm": imp, "n": len(buenas),
+                     "descartadas": len(ms) - len(buenas), "grasa_pct": c.get("grasa_pct"),
+                     "grasa_kg": c.get("grasa_kg"), "masa_libre_grasa_kg": c.get("masa_libre_grasa_kg"),
+                     "musculo_kg": c.get("musculo_kg"), "grasa_pct_balanza": gb[-1] if gb else None})
+    # tendencia (EMA) y pendiente de los ultimos 14 dias
+    ema = None
+    for d in dias:
+        ema = d["peso_kg"] if ema is None else ema + ALFA * (d["peso_kg"] - ema)
+        d["tendencia_kg"] = round(ema, 2)
+    pend = None
+    ult = [d for d in dias if (datetime.fromisoformat(dias[-1]["fecha"]) - datetime.fromisoformat(d["fecha"])).days < 14] if dias else []
+    if len(ult) >= 4:
+        xs = [(datetime.fromisoformat(d["fecha"]) - datetime.fromisoformat(ult[0]["fecha"])).days for d in ult]
+        ys = [d["peso_kg"] for d in ult]
+        mx, my = sum(xs) / len(xs), sum(ys) / len(ys)
+        sxx = sum((x - mx) ** 2 for x in xs)
+        if sxx:
+            pend = round(7 * sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / sxx, 2)
+    return {"dias": dias, "mediciones": todas[::-1], "pendiente_kg_semana": pend,
+            "criterio": f"de {HORA_DESDE}:00 a {HORA_HASTA}:00, con impedancia, sin atípicas (±{TOL_KG} kg)"}

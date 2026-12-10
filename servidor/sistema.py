@@ -86,8 +86,11 @@ def vigilar(nombre, script, color):
         ahora = time.time()
         reinicios = [r for r in reinicios if ahora - r < 3600] + [ahora]
         if len(reinicios) > 6:
-            escribir(nombre, color, f"se cayo {len(reinicios)} veces en 1 h: queda detenido (ver logs/{nombre}.log)")
-            break
+            # antes quedaba detenido para siempre; ahora descansa 15 min y vuelve a intentar
+            escribir(nombre, color, f"se cayo {len(reinicios)} veces en 1 h: pausa de 15 min y reintento (ver logs/{nombre}.log)")
+            reinicios = []
+            parar.wait(900)
+            continue
         escribir(nombre, color, f"termino (codigo {codigo}); reinicio en 30 s")
         parar.wait(30)
 

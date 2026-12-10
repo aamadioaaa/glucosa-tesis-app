@@ -93,9 +93,24 @@ def fila(m, inicio, sn, tipo):
             "sensor_sn": sn, "tipo": tipo}
 
 
+def conectar():
+    """Login + conexiones. Si no hay internet (o LibreLinkUp no responde) reintenta sin cerrarse:
+    30 s, 1, 2, 4 min... hasta 10 min entre intentos."""
+    espera = 30
+    while True:
+        try:
+            aut = login()
+            return aut, pedir(BASE + "/llu/connections", extra=aut)["data"]
+        except SystemExit:
+            raise                                   # error de configuracion: no tiene sentido reintentar
+        except Exception as e:
+            print(f"[{datetime.now():%H:%M:%S}] sin conexion con LibreLinkUp ({e}); reintento en {espera} s", flush=True)
+            time.sleep(espera)
+            espera = min(espera * 2, 600)
+
+
 def main():
-    aut = login()
-    conns = pedir(BASE + "/llu/connections", extra=aut)["data"]
+    aut, conns = conectar()
     if not conns:
         sys.exit("La cuenta no tiene conexiones. Acepta la invitacion en LibreLinkUp.")
     pid = conns[0]["patientId"]
@@ -117,9 +132,13 @@ def main():
                 print(f"{m['Timestamp']}  {m['ValueInMgPerDl']} mg/dL  "
                       f"min_sensor={fila(m, inicio, sn, '')['min_sensor']}  (+{n2} hist)")
         except Exception as e:
-            print(f"[{datetime.now():%H:%M:%S}] error: {e}; reintento login")
-            try: aut = login()
-            except SystemExit as se: print(se)
+            print(f"[{datetime.now():%H:%M:%S}] error: {e}; reintento login", flush=True)
+            try:
+                aut = login()
+            except SystemExit as se:
+                print(se)
+            except Exception as e2:                 # sin internet: seguir intentando en el proximo ciclo
+                print(f"[{datetime.now():%H:%M:%S}] login fallo ({e2}); sigo intentando", flush=True)
         time.sleep(INTERVALO)
 
 
