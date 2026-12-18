@@ -86,6 +86,8 @@ class ServicioPasos : Service(), SensorEventListener {
         alcance.launch {
             while (true) {
                 try { Alertas.revisar(this@ServicioPasos) } catch (e: Exception) { }
+                // pesadas de la balanza que quedaron guardadas en el celular: mandarlas apenas la PC responda
+                try { Balanza.enviar(this@ServicioPasos) } catch (e: Exception) { }
                 delay(60_000L)
             }
         }
