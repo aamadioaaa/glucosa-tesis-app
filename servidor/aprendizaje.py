@@ -59,10 +59,11 @@ K_PARECIDAS = 3
 FEATS = ["carbohidratos_g", "proteinas_g", "grasas_g", "fibra_g", "calorias_kcal",
          "hora_sen", "hora_cos", "g0", "pendiente_pre", "s0",
          "pasos_pre", "pasos_post", "met_caminata_post", "met_pesas_post", "horas_despierto",
-         "hc_otras_pre", "hc_otras_post"]
-ESCALA = np.array([50, 25, 20, 8, 500, 1, 1, 50, 1, 0.3, 1000, 2000, 60, 100, 5, 30, 30], dtype=np.float32)
-CENTRO = np.array([40, 20, 15, 4, 450, 0, 0, 130, 0, 0, 0, 1500, 20, 0, 8, 0, 0], dtype=np.float32)
-MARCA_FORMATO = "met_pesas_post"                      # si episodios.csv no la tiene, se rehace
+         "hc_otras_pre", "hc_otras_post", "met_pesas_pre", "met_caminata_pre"]
+ESCALA = np.array([50, 25, 20, 8, 500, 1, 1, 50, 1, 0.3, 1000, 2000, 60, 100, 5, 30, 30, 100, 60], dtype=np.float32)
+CENTRO = np.array([40, 20, 15, 4, 450, 0, 0, 130, 0, 0, 0, 1500, 20, 0, 8, 0, 0, 0, 0], dtype=np.float32)
+MARCA_FORMATO = "met_pesas_pre"                       # si episodios.csv no la tiene, se rehace
+HORAS_PRE_EJ = 3                                       # ejercicio hecho antes de comer que todavia pesa
 R_EVENTOS = os.path.join(AQUI, "eventos_registro.csv")
 PASOS_POR_MIN_CAMINATA = 100
 MET_CAMINATA = actividad.ACTIVIDADES["caminar a paso ligero"]
@@ -203,6 +204,19 @@ def caracteristicas(macros, t0, ts, g, futuro=False, otras=None):
     x["pasos_pre"] = float(actividad.pasos_en(t0 - 1800, t0))
     x["horas_despierto"] = float(actividad.horas_despierto(t0))
     x["met_caminata_post"] = x["met_pesas_post"] = 0.0
+    # COMBINACION: ejercicio terminado en las HORAS_PRE_EJ h antes de comer (ya se sabe al predecir).
+    # Las pesas intensas pueden dejar al higado largando glucosa un buen rato; la caminata, lo contrario.
+    x["met_pesas_pre"] = x["met_caminata_pre"] = 0.0
+    try:
+        import aprendizaje_ejercicio as E
+        for a, b, met, act, origen in actividad.ejercicios_en(t0 - HORAS_PRE_EJ * 3600, t0):
+            mm = max(0.0, met - 1) * max(0.0, min(b, t0) - max(a, t0 - HORAS_PRE_EJ * 3600)) / 60
+            if E.tipo_de(act) == "pesas":
+                x["met_pesas_pre"] += mm
+            else:
+                x["met_caminata_pre"] += mm
+    except Exception:
+        pass
     if futuro:
         # al predecir, el ejercicio NO entra por la red: se suma aparte su efecto aprendido
         # (aprendizaje_ejercicio), para poder armar escenarios con y sin moverse
@@ -252,6 +266,8 @@ def construir_episodios():
     ahora = time.time()
     nuevos = []
     for c in _leer(R_COMIDAS):
+        if c.get("fuente") == "marca":                 # solo la hora, sin macros: no se aprende como episodio
+            continue
         if c["id"] in hechos or not c.get("hora_comida_utc"):
             continue
         t0 = _t(c["hora_comida_utc"]).timestamp()

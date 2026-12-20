@@ -240,7 +240,8 @@ def tramos():
         if len(ss) < 2:
             continue
         grilla = pd.date_range(ss.index[0], ss.index[-1], freq="1min")
-        out.append(ss.reindex(ss.index.union(grilla)).interpolate("time").reindex(grilla))
+        out.append(L1.filtro_sensor_nuevo(
+            ss.reindex(ss.index.union(grilla)).interpolate("time").reindex(grilla)))
     return out
 
 

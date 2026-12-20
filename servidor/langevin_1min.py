@@ -75,6 +75,42 @@ def s_red(ultimo):
         return None
 
 
+MEDIANA_NUEVO = 5                        # min: ventana de la mediana en las primeras horas del sensor
+HORAS_NUEVO = 24                         # h: un sensor recien puesto mete saltos sueltos (filamento asentandose)
+
+
+def inicios_sensor():
+    """Momentos en que arranco cada sensor (utc - min_sensor), uno por numero de serie."""
+    try:
+        d = pd.read_csv(R_GLU, usecols=["utc", "min_sensor", "sensor_sn"], parse_dates=["utc"])
+        d = d.dropna(subset=["min_sensor"])
+        ini = d["utc"] - pd.to_timedelta(d["min_sensor"].astype(float), unit="min")
+        return ini.groupby(d["sensor_sn"]).median().sort_values()
+    except Exception:
+        return pd.Series(dtype="datetime64[ns, UTC]")
+
+
+def filtro_sensor_nuevo(g):
+    """Mediana movil de 5 min solo en las primeras 24 h de cada sensor: saca los saltos sueltos
+    sin atrasar la curva. Fuera de ese periodo la serie queda igual."""
+    try:
+        ini = inicios_sensor()
+        if not len(ini) or not len(g):
+            return g
+        ti = pd.DatetimeIndex(ini)
+        ti = (ti.tz_convert("UTC").tz_localize(None) if ti.tz is not None else ti).to_numpy()
+        gi = g.index.tz_convert("UTC").tz_localize(None) if g.index.tz is not None else g.index
+        pos = np.searchsorted(ti, gi.to_numpy(), side="right") - 1
+        edad = pd.Series(gi.to_numpy() - ti[np.maximum(pos, 0)], index=g.index).where(pos >= 0)
+        nuevo = (edad < pd.Timedelta(hours=HORAS_NUEVO)).to_numpy()
+        if not nuevo.any():
+            return g
+        med = g.rolling(MEDIANA_NUEVO, center=True, min_periods=1).median()
+        return g.where(~nuevo, med)
+    except Exception:
+        return g
+
+
 def serie_1min():
     d = pd.read_csv(R_GLU, parse_dates=["utc"]).dropna(subset=["mg_dl"])
     s = d.drop_duplicates("utc").set_index("utc")["mg_dl"].astype(float).sort_index()
@@ -85,6 +121,7 @@ def serie_1min():
         s = s[s.index >= s.index[salto.to_numpy()][-1]]
     grilla = pd.date_range(s.index[0], s.index[-1], freq="1min")
     g = s.reindex(s.index.union(grilla)).interpolate("time").reindex(grilla)
+    g = filtro_sensor_nuevo(g)
     return g.iloc[-N_MAX:]
 
 
@@ -391,6 +428,33 @@ def continuar(g, b, th, s_fut):
     return x[len(hist) + RAZON - 1::RAZON][:len(s_fut)]
 
 
+VENTANA_BANDA_DIAS = 3                   # dias de errores pasados para la banda p10-p90
+N_MIN_BANDA = 30
+
+
+def bandas_empiricas(p50, fuente="sim"):
+    """Banda p10-p90 empirica (conforme): cuantiles 10/90 del error real - p50 de los
+    pronosticos ya verificados de los ultimos VENTANA_BANDA_DIAS, por horizonte
+    (15/30/60/120 min, interpolados en el resto). Sin datos suficientes: banda nula."""
+    p50 = np.asarray(p50, float)
+    if not os.path.isfile(R_LOG):
+        return p50, p50
+    log = pd.read_csv(R_LOG, parse_dates=["hecho_utc"])
+    log = log[(log.s_futuro == fuente) & log.real.notna()]
+    if len(log):
+        log = log[log.hecho_utc >= log.hecho_utc.max() - pd.Timedelta(days=VENTANA_BANDA_DIAS)]
+    hs, lo, hi = [0], [0.0], [0.0]
+    for h in (15, 30, 60, 120):
+        r = (log.real - log.p50)[log.horizonte_min == h].to_numpy(float)
+        if len(r) >= N_MIN_BANDA:
+            a, b = np.percentile(r, [10, 90])
+            hs.append(h); lo.append(min(a, 0.0)); hi.append(max(b, 0.0))
+    if len(hs) == 1:
+        return p50, p50
+    k = np.arange(1, len(p50) + 1)
+    return p50 + np.interp(k, hs, lo), p50 + np.interp(k, hs, hi)
+
+
 def evaluar_log(serie):
     if not os.path.isfile(R_LOG):
         return {}
@@ -456,12 +520,14 @@ def ciclo(estado):
     p50 = continuar(g, b, th, s_fut)                                  # proximos 60 min desde la glucosa real
     g0 = continuar(g, b, th, np.zeros(HORIZONTE))                      # comparacion: S futuro = 0
     pd.DataFrame({"utc": serie.index, "g_real": g, "g_sim": gs, "S": s, "S_modelo": s_mod}).to_csv(R_ACT, index=False)
-    pd.DataFrame({"utc": fut, "p10": p50, "p50": p50, "p90": p50, "p50_s0": g0, "s_futuro": fuente,
+    b10, b90 = bandas_empiricas(p50, "sim")
+    b10_0, b90_0 = bandas_empiricas(g0, "sim_s0")
+    pd.DataFrame({"utc": fut, "p10": b10, "p50": p50, "p90": b90, "p50_s0": g0, "s_futuro": fuente,
                   "s_usado": s_fut}).to_csv(R_PRO, index=False)
     regs = []
-    for nombre, m_ in (("sim", p50), ("sim_s0", g0)):
+    for nombre, m_, l_, u_ in (("sim", p50, b10, b90), ("sim_s0", g0, b10_0, b90_0)):
         regs += [{"hecho_utc": serie.index[-1], "horizonte_min": h, "objetivo_utc": fut[h - 1],
-                  "p10": round(m_[h - 1], 1), "p50": round(m_[h - 1], 1), "p90": round(m_[h - 1], 1), "real": np.nan,
+                  "p10": round(l_[h - 1], 1), "p50": round(m_[h - 1], 1), "p90": round(u_[h - 1], 1), "real": np.nan,
                   "s_futuro": nombre} for h in (15, 30, 60, 120)]
     pd.DataFrame(regs).to_csv(R_LOG, mode="a", header=not os.path.isfile(R_LOG), index=False)
     # pronostico sobre TODA la S estimada por la red: arranca 75 min atras (inicio del borde provisional)
