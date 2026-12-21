@@ -54,6 +54,18 @@ VENTANA_MIN = 120
 PASO_MIN = 1
 T = np.arange(0, VENTANA_MIN + 1, PASO_MIN)            # 121 puntos (cada minuto)
 COBERTURA_MIN = 0.7                                    # fraccion de la ventana con datos
+HUECO_MAX_EP = 20                                      # min: hueco interior mas largo que se interpola
+BORDE_MAX_EP = 10                                      # min: falta tolerada al principio y al final
+
+
+def ventana_usable(tsv, t0):
+    """LinkUp pierde minutos sueltos y cortes de 6-15 min (Bluetooth). La ventana sirve si tiene
+    al menos 40 % de los minutos, ningun hueco de mas de 20 min y datos cerca de los dos bordes."""
+    if len(tsv) < 0.4 * VENTANA_MIN:
+        return False
+    bordes = np.concatenate([[t0], np.sort(tsv), [t0 + VENTANA_MIN * 60]])
+    d = np.diff(bordes) / 60
+    return d[0] <= BORDE_MAX_EP and d[-1] <= BORDE_MAX_EP and d[1:-1].max(initial=0) <= HUECO_MAX_EP
 N_RED = 5
 K_PARECIDAS = 3
 FEATS = ["carbohidratos_g", "proteinas_g", "grasas_g", "fibra_g", "calorias_kcal",
@@ -276,7 +288,7 @@ def construir_episodios():
         otras = otras_comidas(t0, c["id"])
         ven = (ts >= t0 - 30 * 60) & (ts <= t0 + VENTANA_MIN * 60 + 60)
         dentro = (ts >= t0) & (ts <= t0 + VENTANA_MIN * 60)
-        if dentro.sum() < COBERTURA_MIN * VENTANA_MIN or ven.sum() < 3:
+        if not ventana_usable(ts[dentro], t0):
             estado = "sin datos suficientes"
             y = np.full(len(T), np.nan)
         else:
