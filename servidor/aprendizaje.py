@@ -55,13 +55,14 @@ PASO_MIN = 1
 T = np.arange(0, VENTANA_MIN + 1, PASO_MIN)            # 121 puntos (cada minuto)
 COBERTURA_MIN = 0.7                                    # fraccion de la ventana con datos
 HUECO_MAX_EP = 20                                      # min: hueco interior mas largo que se interpola
-BORDE_MAX_EP = 10                                      # min: falta tolerada al principio y al final
+BORDE_MAX_EP = 16                                      # min: falta tolerada al principio y al final (un paso de 15 min)
 
 
 def ventana_usable(tsv, t0):
-    """LinkUp pierde minutos sueltos y cortes de 6-15 min (Bluetooth). La ventana sirve si tiene
-    al menos 40 % de los minutos, ningun hueco de mas de 20 min y datos cerca de los dos bordes."""
-    if len(tsv) < 0.4 * VENTANA_MIN:
+    """LinkUp pierde minutos sueltos y cortes de 6-15 min (Bluetooth), y tras un apagado de la PC
+    solo devuelve el historial de 15 min. La ventana sirve si ningun hueco pasa de 20 min y hay
+    datos cerca de los dos bordes: asi entra tambien una comida cubierta solo cada 15 min."""
+    if len(tsv) < 7:                                   # con el historial de 15 min alcanzan ~9 puntos
         return False
     bordes = np.concatenate([[t0], np.sort(tsv), [t0 + VENTANA_MIN * 60]])
     d = np.diff(bordes) / 60
@@ -108,6 +109,21 @@ def serie_glucosa():
         return np.array([]), np.array([])
     ts = np.array([_t(u).timestamp() for u, _ in filas])
     g = np.array([float(v) for _, v in filas])
+    # historial de 15 min de LinkUp: rellena los tramos sin lecturas de 1 min (PC apagada, cortes)
+    try:
+        h = [(r["utc"], r["mg_dl"]) for r in _leer(os.path.join(AQUI, "linkup_grafico.csv")) if r.get("mg_dl")]
+        if h:
+            th = np.array([_t(u).timestamp() for u, _ in h])
+            gh = np.array([float(v) for _, v in h])
+            orden = np.sort(ts)
+            pos = np.searchsorted(orden, th)
+            cerca = np.minimum(np.abs(th - orden[np.clip(pos - 1, 0, len(orden) - 1)]),
+                               np.abs(th - orden[np.clip(pos, 0, len(orden) - 1)]))
+            nuevo = cerca > 8 * 60                     # solo donde no hay 1 min a menos de 8 min
+            ts = np.concatenate([ts, th[nuevo]])
+            g = np.concatenate([g, gh[nuevo]])
+    except Exception:
+        pass
     o = np.argsort(ts)
     return ts[o], g[o]
 
