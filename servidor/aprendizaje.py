@@ -296,6 +296,8 @@ def construir_episodios():
     for c in _leer(R_COMIDAS):
         if c.get("fuente") == "marca":                 # solo la hora, sin macros: no se aprende como episodio
             continue
+        if "excluida" in (c.get("fuente") or ""):       # el usuario la marco como atipica (p. ej. sensor dudoso)
+            continue
         if c["id"] in hechos or not c.get("hora_comida_utc"):
             continue
         t0 = _t(c["hora_comida_utc"]).timestamp()
