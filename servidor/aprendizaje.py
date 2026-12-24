@@ -125,7 +125,13 @@ def serie_glucosa():
     except Exception:
         pass
     o = np.argsort(ts)
-    return ts[o], g[o]
+    ts, g = ts[o], g[o]
+    try:                                               # saltos cortos sin comida ni ejercicio (ducha, presion)
+        import artefactos
+        ts, g = artefactos.limpiar(ts, g)
+    except Exception:
+        pass
+    return ts, g
 
 
 def s_en(t0):
